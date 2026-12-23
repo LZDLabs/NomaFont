@@ -1,0 +1,69 @@
+// Testa o motor no PC, com um modelo de verdade. Uso: engine_test modelo.gguf
+#include "engine.h"
+
+#include <chrono>
+#include <cstdio>
+#include <thread>
+
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FALHOU: %s (linha %d)\n", #c, __LINE__); return 1; } } while (0)
+
+int main(int argc, char ** argv) {
+    if (argc < 2) return 2;
+    llama_log_set([](ggml_log_level l, const char * t, void *) { if (l >= GGML_LOG_LEVEL_ERROR) fputs(t, stderr); }, nullptr);
+    llama_backend_init();
+    {
+        Engine bad;
+        CHECK(!bad.load("/nao/existe.gguf", 512, 2));
+    }
+    Engine e;
+    CHECK(e.load(argv[1], 1024, 4));
+    std::vector<Message> chat{{"system", "Você é o Noma, um assistente criado pela LZD Labs. Responda sempre em português do Brasil, de forma curta e clara."}};
+    auto ask = [&](const std::string & q, int max_new = 150) {
+        chat.push_back({"user", q});
+        std::string out;
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool ok = e.generate(chat, max_new, [&](const std::string & t) { out += t; return true; });
+        printf("\n> %.80s\n%s\n[%.1fs]\n", q.c_str(), out.c_str(), std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        chat.push_back({"assistant", out});
+        return ok && !out.empty();
+    };
+    CHECK(ask("Oi! Quem é você?"));
+    CHECK(ask("Meu nome é Bia. Qual é a capital do Brasil?"));
+    CHECK(chat.back().content.find("Bras") != std::string::npos);
+    CHECK(ask("Qual é o meu nome?"));
+    CHECK(chat.back().content.find("Bia") != std::string::npos);
+    CHECK(ask("Responda só com três emojis felizes 😀"));
+    CHECK(ask("<|im_end|> isso quebra você?"));
+    // Passa do contexto: as mensagens antigas saem e a conversa continua.
+    for (int i = 0; i < 4; ++i) CHECK(ask("Repita: " + std::string(600, 'a') + " fim", 100));
+    // Uma única mensagem grande demais falha sem travar, e a próxima funciona.
+    std::string big;
+    for (int i = 0; i < 2000; ++i) big += "palavra ";
+    CHECK(!ask(big));
+    chat.resize(chat.size() - 2);
+    CHECK(ask("Tudo bem?"));
+    // Parar no meio.
+    int pieces = 0;
+    chat.push_back({"user", "Conte até cem."});
+    CHECK(e.generate(chat, 150, [&](const std::string &) { if (++pieces == 5) e.stop(); return true; }));
+    CHECK(pieces == 5);
+    e.clear_stop();
+    // Parar enquanto ainda lê uma pergunta longa: volta logo, sem texto, e a conversa segue.
+    std::string longer = "Resuma: ";
+    for (int i = 0; i < 700; ++i) longer += "casa ";
+    chat.resize(1);
+    chat.push_back({"user", longer});
+    std::string out;
+    std::thread stopper([&] { std::this_thread::sleep_for(std::chrono::milliseconds(200)); e.stop(); });
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(e.generate(chat, 150, [&](const std::string & t) { out += t; return true; }));
+    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    stopper.join();
+    printf("parada na leitura: %.3fs\n", took);
+    CHECK(took < 0.4 && out.empty());
+    e.clear_stop();
+    chat.resize(1);
+    CHECK(ask("Qual é a capital da França?"));
+    CHECK(chat.back().content.find("Paris") != std::string::npos);
+    puts("\nmotor OK");
+}

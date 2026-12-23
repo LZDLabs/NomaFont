@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Noma</string>
+    <string name="tagline">Sua inteligência artificial, dentro do celular</string>
+    <string name="setup_text">Escolha o cérebro do Noma. O download é feito uma vez só; depois ele funciona sem internet, e suas conversas ficam no aparelho.</string>
+    <string name="model_option">%1$s · %2$s%3$s\n%4$s</string>
+    <string name="recommended">" · recomendado"</string>
+    <string name="light_note">Mais rápido, para celular simples</string>
+    <string name="full_note">Responde melhor, pede uns 6 GB de RAM</string>
+    <string name="download">Baixar</string>
+    <string name="use">Usar este</string>
+    <string name="cancel">Cancelar</string>
+    <string name="choose_again">Escolher de novo</string>
+    <string name="download_title">Noma: baixando o modelo</string>
+    <string name="downloading">Baixando… %1$d%%\nVocê pode sair do app, o download continua.</string>
+    <string name="waiting">Esperando a conexão… %1$d%%\nO download segue sozinho quando ela voltar.</string>
+    <string name="verifying">Conferindo o arquivo…</string>
+    <string name="loading">Acordando o Noma…</string>
+    <string name="download_failed">O download falhou. Confira a internet e o espaço livre e tente de novo.</string>
+    <string name="load_failed">O modelo não abriu. O celular pode estar sem memória: feche outros apps ou escolha o modelo Leve. O arquivo será baixado de novo.</string>
+    <string name="no_space">Falta espaço no celular. Este modelo ocupa %1$s.</string>
+    <string name="metered">Você está nos dados móveis, e o download tem %1$s.</string>
+    <string name="use_mobile">Usar dados móveis</string>
+    <string name="wait_wifi">Esperar o Wi-Fi</string>
+    <string name="hint">Fale com o Noma</string>
+    <string name="empty">Oi! Eu sou o Noma.\nO que você quer saber?</string>
+    <string name="disclaimer">O Noma pode errar. Confira o que for importante.</string>
+    <string name="thinking">Pensando…</string>
+    <string name="send">Enviar</string>
+    <string name="stop">Parar resposta</string>
+    <string name="menu">Menu</string>
+    <string name="new_chat">Nova conversa</string>
+    <string name="new_chat_confirm">A conversa atual será apagada.</string>
+    <string name="erase">Apagar</string>
+    <string name="change_model">Trocar modelo</string>
+    <string name="about">Sobre</string>
+    <string name="about_text">Versão 0.1.0 · modelo %1$s\n\nFeito pela LZD Labs. As conversas ficam só neste celular.\n\nUsa o modelo aberto Qwen2.5 (Apache 2.0) e o motor llama.cpp (MIT).</string>
+    <string name="wait_answer">Espere ou pare a resposta primeiro</string>
+    <string name="answer_failed">Não consegui responder. Tente uma mensagem menor.</string>
+    <string name="copied">Mensagem copiada</string>
+    <string name="ok">OK</string>
+</resources>
