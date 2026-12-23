@@ -227,6 +227,7 @@ def montar(plano, pasta, versao=1):
     """Copia a base e escreve o que é próprio deste app."""
     shutil.copytree(AQUI / "base", pasta, dirs_exist_ok=True, ignore=shutil.ignore_patterns("build", ".gradle"))
     res, src = pasta / "app/src/main/res", pasta / "app/src/main/java/noma"
+    for d in ("values", "drawable"): (res / d).mkdir(exist_ok=True)  # o Git não guarda pastas vazias
     c = plano["cores"]
     esc = "".join(ch if ord(ch) < 128 else f"\\u{ord(ch):04x}" for ch in plano["nome"])
     (pasta / "identidade.properties").write_text(f"id=br.noma.{apelido(plano['nome'])}\nnome={esc}\nversao={versao}\n")

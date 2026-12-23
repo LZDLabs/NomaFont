@@ -1,5 +1,5 @@
 """Do lado da máquina: pega o pedido no Supabase, cria o app com a CLI e entrega."""
-import base64, io, json, os, pathlib, re, secrets, shutil, subprocess, tempfile, time, urllib.error, urllib.request, zipfile
+import base64, io, json, os, pathlib, re, secrets, shutil, subprocess, tempfile, time, traceback, urllib.error, urllib.request, zipfile
 
 PULAR = {"build", ".gradle", ".kotlin"}
 
@@ -86,5 +86,5 @@ def atender(noma):
             if (pasta / "tela.png").exists(): of.enviar(id, "tela.png", (pasta / "tela.png").read_bytes(), "image/png")
             of.chamar(acao="fim", id=id, nome=plano["nome"], pacote="br.noma." + noma.apelido(plano["nome"]))
         except Exception as e:
-            print("falhou:", type(e).__name__, flush=True)
+            print("falhou:", type(e).__name__, *(f"{f.name}:{f.lineno}" for f in traceback.extract_tb(e.__traceback__)), flush=True)
             of.chamar(acao="fim", id=id, erro=str(e) if isinstance(e, noma.Falha) else "a oficina teve um problema: " + type(e).__name__)
