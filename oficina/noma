@@ -342,7 +342,7 @@ def escrever(plano, pasta):
         (src / a["nome"]).write_text(feitos[a["nome"]])
 
 # ---------- compilar e corrigir ----------
-def rodar(args, **k): return subprocess.run(args, capture_output=True, text=True, errors="replace", **k)
+def rodar(args, **k): return subprocess.run(args, capture_output=True, text=True, errors="replace", **{"timeout": 900, **k})
 
 def compilar(pasta, tarefa="assembleRelease"):
     r = rodar(["./gradlew", "--console=plain", "-q", ":app:" + tarefa], cwd=pasta)
@@ -399,7 +399,10 @@ def compilar_ate_passar(pasta, plano, rodadas=6):
     if compilar(pasta, "compileReleaseKotlin"): raise Falha("não consegui corrigir todos os erros de compilação")
 
 # ---------- testar ----------
-def adb(*a, **k): return rodar([os.path.join(os.environ.get("ANDROID_HOME", ""), "platform-tools/adb"), *a], **k)
+ADB = os.path.join(os.environ.get("ANDROID_HOME", ""), "platform-tools/adb")
+def adb(*a, espera=60):
+    try: return rodar([ADB, *a], timeout=espera)
+    except (subprocess.TimeoutExpired, FileNotFoundError): return subprocess.CompletedProcess(a, 1, "", "o Android de teste não respondeu")
 
 def testar(pasta, foto="tela.png"):
     """Abre o app e devolve o erro, se ele fechar sozinho."""
@@ -407,7 +410,7 @@ def testar(pasta, foto="tela.png"):
     apk = pasta / "app/build/outputs/apk/release/app-release.apk"
     adb("uninstall", ident)
     for _ in range(6):  # logo depois de ligar, o Android ainda recusa instalações
-        r = adb("install", str(apk))
+        r = adb("install", str(apk), espera=240)
         if "Success" in r.stdout: break
         time.sleep(10)
     if "Success" not in r.stdout: raise Falha("o APK não instalou: " + (r.stdout + r.stderr)[-400:])
@@ -418,7 +421,7 @@ def testar(pasta, foto="tela.png"):
     if "FATAL EXCEPTION" in queda:
         return "\n".join(re.sub(r"^\S+ \S+ +\d+ +\d+ E AndroidRuntime: ", "", l) for l in queda.splitlines())[:2200]
     with open(pasta / foto, "wb") as f:
-        subprocess.run([os.path.join(os.environ.get("ANDROID_HOME", ""), "platform-tools/adb"), "exec-out", "screencap", "-p"], stdout=f)
+        subprocess.run([ADB, "exec-out", "screencap", "-p"], stdout=f, timeout=60)
     return None
 
 def exemplo(pasta):
@@ -430,6 +433,9 @@ def exemplo(pasta):
 
 def tem_android():
     """Espera o Android que está ligando, se houver um."""
+    if not os.path.exists(ADB): return False
+    # Sem isto o servidor do adb herda a nossa saída e o primeiro comando nunca termina.
+    subprocess.run([ADB, "start-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
     fim = time.time() + (240 if os.environ.get("CI") else 5)
     while time.time() < fim:
         if adb("shell", "getprop", "sys.boot_completed").stdout.strip() == "1": return True
