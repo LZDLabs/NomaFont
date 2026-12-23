@@ -22,6 +22,7 @@ int main(int argc, char ** argv) {
     if (mode == "elf") return puts(build_c(code, argv[3], argv[4]).c_str()), 0;
     PythonJob job;
     job.stdlib = argv[3];
+    if (const char * ext = getenv("NOMA_EXT")) job.ext_dir = ext;
     job.boot = read(argv[4]);
     job.code = code;
     job.files["soma.py"] = "def soma(a, b):\n    return a + b\n";
