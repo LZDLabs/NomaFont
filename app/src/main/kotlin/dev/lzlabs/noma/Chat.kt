@@ -13,7 +13,12 @@ class ChatMessage(
     /** Só para RESULT: se o programa funcionou e qual módulo faltou. */
     val ok: Boolean = true,
     val missing: String = "",
+    /** Pedido feito à oficina ("id segredo") e em que pé está. */
+    var order: String = "",
+    var stage: Stage = Stage.NONE,
 ) {
+    enum class Stage { NONE, BUILDING, READY, FAILED }
+
     enum class From { USER, NOMA, RESULT }
 
     val fromUser get() = from == From.USER
@@ -53,6 +58,12 @@ Você também sabe programar. Quando a pessoa pedir um programa, uma conta difí
     /** Pedido de app ou conversa que já tem um: o modelo recebe as instruções do kit e pensa mais. */
     fun wantsApp(messages: List<ChatMessage>): Boolean =
         messages.any { HTML in it.text } || messages.lastOrNull { it.fromUser }?.let { APP_WORDS.containsMatchIn(it.text) } == true
+
+    private val NATIVE_APP = Regex("""(?iu)\b(apps?|aplicativos?|apk|jogos?|joguinho|games?|teclados?|widget)\b""")
+    private val MAKE = Regex("""(?iu)\b(cri[ae]\w*|fa[zçc]\w*|ger[ae]\w*|mont[ae]\w*|constr\w+|desenvolv\w+|program[ae]\w*|quer(o|ia))\b""")
+
+    /** Pedido de app para instalar, e não uma pergunta sobre apps. */
+    fun wantsApk(text: String) = NATIVE_APP.containsMatchIn(text) && MAKE.containsMatchIn(text) && !text.trimEnd().endsWith('?')
 
     private val SAVE_LINE = Regex("""^\s*#\s*arquivo:.*$""", RegexOption.MULTILINE)
 
@@ -109,6 +120,7 @@ Você também sabe programar. Quando a pessoa pedir um programa, uma conta difí
 
     fun encode(messages: List<ChatMessage>): String = JSONArray(messages.map {
         JSONObject().put("from", it.from.name).put("text", it.text).put("thinking", it.thinking).put("steps", it.steps).put("ok", it.ok).put("missing", it.missing)
+            .put("order", it.order).put("stage", it.stage.name)
     }).toString()
 
     fun decode(json: String): List<ChatMessage> {
@@ -118,7 +130,8 @@ Você também sabe programar. Quando a pessoa pedir um programa, uma conta difí
             // Até a versão 0.2 só existia o campo "user".
             val from = if (o.has("from")) ChatMessage.From.valueOf(o.getString("from"))
             else if (o.getBoolean("user")) ChatMessage.From.USER else ChatMessage.From.NOMA
-            ChatMessage(from, o.getString("text"), o.optString("thinking"), o.optString("steps"), o.optBoolean("ok", true), o.optString("missing"))
+            ChatMessage(from, o.getString("text"), o.optString("thinking"), o.optString("steps"), o.optBoolean("ok", true), o.optString("missing"),
+                o.optString("order"), ChatMessage.Stage.valueOf(o.optString("stage", "NONE")))
         }
     }
 

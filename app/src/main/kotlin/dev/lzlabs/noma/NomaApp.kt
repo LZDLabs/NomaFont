@@ -62,6 +62,9 @@ class NomaApp : Application() {
         workshop = Workshop(this)
         sandbox = Sandbox(this)
         messages += Chat.load(historyFile)
+        messages.filter { it.stage == ChatMessage.Stage.BUILDING }.forEach {
+            if (it.order.isEmpty()) fail(it, getString(R.string.order_gone)) else watch(it)
+        }
     }
 
     private fun set(next: Phase) {
@@ -126,6 +129,83 @@ class NomaApp : Application() {
         stopped = false
         answer(FIXES)
     }
+
+    /** Automático: cria APKs e instala pacotes sem perguntar antes. */
+    var automatic: Boolean
+        get() = getSharedPreferences("noma", MODE_PRIVATE).getBoolean("automatic", false)
+        set(value) = getSharedPreferences("noma", MODE_PRIVATE).edit().putBoolean("automatic", value).apply()
+
+    private val workbench = Workbench()
+
+    fun tell(text: String) = main.post {
+        notice = text
+        onChange?.invoke()
+    }
+
+    /** Manda a oficina criar um app ou, com [previous], mudar um que ela já fez. */
+    fun order(request: String, previous: ChatMessage? = null) {
+        messages += ChatMessage(ChatMessage.From.USER, request)
+        val answer = ChatMessage(ChatMessage.From.NOMA, getString(R.string.order_sent), stage = ChatMessage.Stage.BUILDING)
+        messages += answer
+        onChange?.invoke()
+        thread {
+            val result = runCatching { workbench.create(request, previous?.let { Workbench.Order.parse(it.order) }) }
+            main.post {
+                result.onSuccess {
+                    answer.order = it.toString()
+                    watch(answer)
+                }.onFailure { fail(answer, it.message.orEmpty()) }
+                save()
+                onChange?.invoke()
+            }
+        }
+    }
+
+    private fun fail(answer: ChatMessage, reason: String) {
+        answer.stage = ChatMessage.Stage.FAILED
+        answer.text = getString(R.string.order_failed, reason)
+    }
+
+    private val watching = mutableSetOf<String>()
+
+    /** Acompanha o pedido até o fim, também depois de fechar e abrir o Noma. */
+    private fun watch(answer: ChatMessage) {
+        val order = Workbench.Order.parse(answer.order) ?: return
+        if (!watching.add(order.id)) return
+        thread {
+            while (true) {
+                val found = runCatching { workbench.look(order) }
+                val progress = found.getOrNull()
+                // Sem internet o pedido continua na nuvem; só para se ele não existe mais.
+                val gone = (found.exceptionOrNull() as? Cloud.CloudError)?.wait == 404
+                val finished = gone || progress?.state == "pronto" || progress?.state == "falhou"
+                main.post {
+                    if (progress != null) answer.steps = progress.steps.joinToString("\n")
+                    if (finished) {
+                        watching -= order.id
+                        if (progress?.state == "pronto") {
+                            answer.stage = ChatMessage.Stage.READY
+                            answer.text = getString(R.string.order_ready, progress.name)
+                        } else fail(answer, progress?.error ?: getString(R.string.order_gone))
+                        save()
+                    }
+                    if (progress != null || finished) onChange?.invoke()
+                }
+                if (finished) return@thread
+                Thread.sleep(if (onChange == null) 20_000 else 4_000)
+            }
+        }
+    }
+
+    /** O APK de uma mensagem, baixado uma vez só. */
+    fun apk(message: ChatMessage): File {
+        val order = checkNotNull(Workbench.Order.parse(message.order))
+        val file = File(cacheDir, "${order.id}.apk")
+        if (!file.exists()) workbench.fetch(order, file)
+        return file
+    }
+
+    private var lastAutomatic = ""
 
     /** O que está acontecendo agora, para a linha de atividades. */
     var live: String? = null
@@ -362,7 +442,15 @@ class NomaApp : Application() {
                 messages += ChatMessage(ChatMessage.From.RESULT, Chat.resultText(result, saved), ok = result.ok, missing = result.missing)
                 save()
                 // Pacote que falta depende da pessoa: a tela oferece a instalação.
-                if (!result.ok && result.missing.isEmpty() && fixes > 0 && !stopped) answer(fixes - 1) else set(Phase.READY)
+                if (!result.ok && result.missing.isEmpty() && fixes > 0 && !stopped) answer(fixes - 1) else {
+                    set(Phase.READY)
+                    if (automatic && result.missing.isNotEmpty() && result.missing != lastAutomatic) {
+                        lastAutomatic = result.missing
+                        background({ workshop.install(workshop.find(result.missing)) }) { done ->
+                            done.onSuccess { retryLast() }.onFailure { tell(it.message.orEmpty()) }
+                        }
+                    }
+                }
             }
         }
     }

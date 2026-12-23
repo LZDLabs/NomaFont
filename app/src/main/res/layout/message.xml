@@ -38,6 +38,10 @@
                 android:id="@+id/pin"
                 style="@style/ActionButton"
                 android:text="@string/pin" />
+            <Button
+                android:id="@+id/save_apk"
+                style="@style/ActionButton"
+                android:text="@string/save_apk" />
         </LinearLayout>
         <Button
             android:id="@+id/install"

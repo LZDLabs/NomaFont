@@ -158,4 +158,20 @@ class NomaTest {
         assertEquals("Pronto!\n(código de um app anterior)", parts[3].decodeToString())
         assertEquals(answer, parts[7].decodeToString())
     }
+
+    @Test
+    fun reconhecePedidoDeApk() {
+        for (yes in listOf(
+            "Cria um aplicativo que tem uma biblioteca de teclados que a gente possa criar nosso próprio teclado",
+            "faz um jogo da cobrinha", "Quero um app pra controlar gastos", "gera um APK de lista de compras",
+        )) assertEquals(yes, true, Chat.wantsApk(yes))
+        for (no in listOf("qual o melhor app de banco?", "aoba", "Programa em C os 20 primeiros primos", "meu jogo travou")) {
+            assertEquals(no, false, Chat.wantsApk(no))
+        }
+        val message = ChatMessage(ChatMessage.From.NOMA, "ok", steps = "Compilando", order = "a b", stage = ChatMessage.Stage.BUILDING)
+        val back = Chat.decode(Chat.encode(listOf(message))).single()
+        assertEquals(Workbench.Order("a", "b"), Workbench.Order.parse(back.order))
+        assertEquals(ChatMessage.Stage.BUILDING, back.stage)
+        assertEquals(ChatMessage.Stage.NONE, Chat.decode("""[{"user":true,"text":"oi"}]""").single().stage)
+    }
 }

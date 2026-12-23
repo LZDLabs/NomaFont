@@ -60,8 +60,8 @@ android {
         applicationId = "dev.lzlabs.noma"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
         testInstrumentationRunner = "dev.lzlabs.noma.SandboxCheck"
         // -PabiX86 acrescenta x86_64, só para rodar no emulador.
         ndk { abiFilters += abis }

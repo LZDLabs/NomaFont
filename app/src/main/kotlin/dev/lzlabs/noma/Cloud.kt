@@ -60,7 +60,7 @@ class Cloud(private val url: String = URL_NOMA) {
     companion object {
         const val URL_NOMA = "https://egoktalkrnlhfrglkzcx.supabase.co/functions/v1/noma"
         // Chave pública (anon) do projeto: pode ficar no app. A chave da Groq fica só no Supabase.
-        private const val PUBLIC_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVnb2t0YWxrcm5saGZyZ2xremN4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwNDQ2MzMsImV4cCI6MjExMzYyMDYzM30.j1JI7Qpnri_1Vhmz73daLNKmhFNJBTMiD9AiqTEp99s"
+        const val PUBLIC_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVnb2t0YWxrcm5saGZyZ2xremN4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwNDQ2MzMsImV4cCI6MjExMzYyMDYzM30.j1JI7Qpnri_1Vhmz73daLNKmhFNJBTMiD9AiqTEp99s"
         /** Abaixo dos limites da ponte (16 mil letras e 60 mensagens). */
         const val MAX_CHARS = 15_000
         const val MAX_MESSAGES = 40

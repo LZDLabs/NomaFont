@@ -5,7 +5,7 @@ Assistente de IA para Android. A pessoa escolhe onde ele pensa:
 - **Nuvem:** rápido e sem download. As mensagens passam pelo Supabase e pela Groq, dentro da cota grátis da conta.
 - **No celular:** baixa o modelo uma vez e funciona sem internet; nada sai do aparelho.
 
-Ele também escreve programas em Python e C, executa no próprio celular, mostra o resultado e tenta corrigir quando falha. Pela nuvem, também cria apps e jogos em HTML que abrem em tela cheia e podem ir para a tela inicial.
+Ele também escreve programas em Python e C, executa no próprio celular, mostra o resultado e tenta corrigir quando falha. Pela nuvem, cria apps Android nativos e entrega o APK pronto para instalar.
 
 ## Como funciona
 
@@ -20,6 +20,9 @@ Ele também escreve programas em Python e C, executa no próprio celular, mostra
 | Conversa com a nuvem | `Cloud.kt` e `supabase/functions/noma/` |
 | Onde os programas rodam | `Sandbox.kt`, `cpp/box/` e `assets/boot.py` |
 | Apps criados pelo Noma | `AppKit.kt`, `AppActivity.kt`, `assets/kit.css`, `assets/kit.js` e `assets/apps.txt` |
+| Pedido, acompanhamento e instalação do APK | `Workbench.kt` |
+| Computador do Noma: a CLI `noma` | `oficina/` e `.github/workflows/oficina.yml` |
+| Fila de pedidos e entrega | `supabase/functions/oficina/` e `supabase/migrations/` |
 | Ferramentas salvas e pacotes do PyPI | `Workshop.kt` |
 
 Os programas rodam num processo isolado do Android: sem internet, sem acesso aos arquivos do app e com limite de 20 segundos. Só dá para instalar pacotes escritos inteiramente em Python (o numpy, por exemplo, não serve).
@@ -39,6 +42,32 @@ Os modelos não foram treinados por nós; são abertos:
 | Gênio | Gemma 4 E2B | 3,1 GB | 8 GB ou mais |
 
 Na nuvem: gpt-oss-120b e, quando a cota dele acaba, gpt-oss-20b. Todos podem errar. O Qwen2.5 0.5B e o Qwen3.5 0.8B foram testados e ficaram de fora: erravam até cumprimentos.
+
+## Oficina: do pedido ao APK
+
+O celular só manda o pedido e baixa o resultado. O trabalho acontece numa máquina do GitHub Actions, com a CLI `noma`:
+
+1. O app chama a função `oficina`, que guarda o pedido e liga a máquina.
+2. A CLI planeja o app, escreve o Kotlin sobre `oficina/base`, compila e corrige os erros.
+3. Abre o app num Android virtual, olha a foto da tela para melhorar o visual e assina o APK.
+4. O APK, o código e a foto vão para uma pasta particular do Supabase; o celular baixa e instala.
+
+A máquina prova quem é com a identidade assinada pelo próprio GitHub (OIDC), então não há senha guardada neste repositório. O texto dos pedidos não aparece no registro público.
+
+Segredos no Supabase (Edge Functions → Secrets):
+
+| Nome | Para quê |
+|---|---|
+| `GITHUB_TOKEN_OFICINA` | Ligar a máquina. Token *fine-grained*, só deste repositório, com *Actions: Read and write* |
+| `GEMINI_API_KEY` | Modelo que escreve os apps. Sem ele a CLI usa o gpt-oss, que raramente termina um app nativo |
+
+Para usar à mão:
+
+```bash
+cd oficina
+./noma exemplo /tmp/gotas          # app de referência, sem gastar IA
+./noma criar "app de treino" /tmp/treino
+```
 
 ## Compilar
 

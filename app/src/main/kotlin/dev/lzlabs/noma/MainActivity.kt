@@ -115,8 +115,7 @@ class MainActivity : Activity() {
                 val text = input.text.toString().trim()
                 if (text.isNotEmpty() && app.phase == NomaApp.Phase.READY) {
                     input.text.clear()
-                    app.send(text)
-                    list.setSelection(adapter.count - 1)
+                    submit(text)
                 }
             }
         }
@@ -126,7 +125,7 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.menu).setOnClickListener(::showMenu)
         findViewById<View>(R.id.new_chat).setOnClickListener { newChat() }
         for (id in listOf(R.id.try1, R.id.try2, R.id.try3, R.id.try4)) {
-            findViewById<Button>(id).setOnClickListener { app.send((it as Button).text.toString().substringAfter(" ")) }
+            findViewById<Button>(id).setOnClickListener { submit((it as Button).text.toString().substringAfter(" ")) }
         }
     }
 
@@ -232,6 +231,46 @@ class MainActivity : Activity() {
         render()
     }
 
+    /** App que a próxima mensagem vai mudar. */
+    private var changing: ChatMessage? = null
+
+    private fun submit(text: String) {
+        val previous = changing
+        fun order() {
+            app.order(text, previous)
+            list.setSelection(adapter.count - 1)
+        }
+        fun talk() {
+            app.send(text)
+            list.setSelection(adapter.count - 1)
+        }
+        setChanging(null)
+        when {
+            previous != null -> order()
+            !app.cloud || !Chat.wantsApk(text) -> talk()
+            app.automatic -> order()
+            else -> AlertDialog.Builder(this).setTitle(R.string.ask_apk).setMessage(R.string.ask_apk_text)
+                .setPositiveButton(R.string.ask_apk_yes) { _, _ -> order() }
+                .setNeutralButton(R.string.ask_apk_always) { _, _ -> app.automatic = true; order() }
+                .setNegativeButton(R.string.ask_apk_no) { _, _ -> talk() }.show()
+        }
+    }
+
+    private fun setChanging(message: ChatMessage?) {
+        changing = message
+        input.setHint(if (message == null) R.string.hint else R.string.hint_change)
+    }
+
+    private fun installApk(message: ChatMessage) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            AlertDialog.Builder(this).setMessage(R.string.allow_install).setPositiveButton(R.string.open_settings) { _, _ ->
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")))
+            }.setNegativeButton(R.string.cancel, null).show()
+            return
+        }
+        app.background({ Workbench.install(this, app.apk(message)) }) { it.onFailure(::showError) }
+    }
+
     private fun newChat() {
         if (app.busy) return toast(R.string.wait_answer)
         if (app.messages.isEmpty()) return
@@ -266,10 +305,12 @@ class MainActivity : Activity() {
         PopupMenu(this, anchor).apply {
             menu.add(0, 4, 1, R.string.workshop)
             menu.add(0, 2, 2, R.string.change_model)
+            menu.add(0, 5, 2, R.string.automatic).setCheckable(true).isChecked = app.automatic
             menu.add(0, 3, 3, R.string.about)
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     4 -> showWorkshop()
+                    5 -> app.automatic = !app.automatic
                     2 -> if (app.busy) toast(R.string.wait_answer) else app.changeModel()
                     3 -> AlertDialog.Builder(this@MainActivity).setTitle(R.string.app_name)
                         .setMessage(getString(R.string.about_text, if (app.cloud) "Nuvem" else app.store.selected.title))
@@ -328,6 +369,10 @@ class MainActivity : Activity() {
     }
 
     private fun messageActions(message: ChatMessage) {
+        if (message.stage == ChatMessage.Stage.READY) {
+            app.background({ app.apk(message).readBytes() }) { result -> result.onSuccess { export(it, "app.apk") }.onFailure(::showError) }
+            return
+        }
         val code = if (message.from == ChatMessage.From.NOMA) Chat.code(message.text) else null
         if (code == null) return copy(Chat.display(message.text))
         val actions = buildList<Pair<Int, () -> Unit>> {
@@ -456,12 +501,29 @@ class MainActivity : Activity() {
             }
 
             val steps = row.findViewById<TextView>(R.id.steps)
-            val done = message.steps.lines().filter { it.isNotEmpty() }.map { "✓  $it" }
+            val building = message.stage == ChatMessage.Stage.BUILDING
+            val finished = message.steps.lines().filter { it.isNotEmpty() }
+            val done = finished.mapIndexed { i, step -> if (building && i == finished.lastIndex) "●  $step" else "✓  $step" }
             steps.text = (done + listOfNotNull(app.live?.takeIf { live && !(thinkingNow && it == getString(R.string.thinking)) }?.let { "●  $it" })).joinToString("\n")
             steps.visibility = if (steps.text.isEmpty()) View.GONE else View.VISIBLE
 
             val made = if (message.from == ChatMessage.From.NOMA && !live) Chat.code(message.text)?.takeIf { it.language == "html" } else null
-            row.findViewById<View>(R.id.app_buttons).visibility = if (made != null) View.VISIBLE else View.GONE
+            val apk = message.stage == ChatMessage.Stage.READY
+            row.findViewById<View>(R.id.app_buttons).visibility = if (made != null || apk) View.VISIBLE else View.GONE
+            row.findViewById<View>(R.id.save_apk).visibility = if (apk) View.VISIBLE else View.GONE
+            row.findViewById<View>(R.id.save_apk).setOnClickListener { messageActions(message) }
+            row.findViewById<Button>(R.id.pin).setText(if (apk) R.string.change_app else R.string.pin)
+            if (apk) {
+                row.findViewById<Button>(R.id.open).run {
+                    this.text = getString(R.string.install_apk)
+                    setOnClickListener { installApk(message) }
+                }
+                row.findViewById<View>(R.id.pin).setOnClickListener {
+                    setChanging(message)
+                    input.requestFocus()
+                    getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(input, 0)
+                }
+            }
             if (made != null) {
                 val name = AppKit.title(made.source)
                 // Abre a versão desta mensagem, mesmo que uma mais nova já tenha sido guardada.

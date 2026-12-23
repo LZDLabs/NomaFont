@@ -37,7 +37,7 @@
     <string name="erase">Apagar</string>
     <string name="change_model">Trocar modelo</string>
     <string name="about">Sobre</string>
-    <string name="about_text">Versão 0.4.0 · modelo %1$s\n\nFeito pela LZD Labs. O histórico fica só neste celular. Na opção Nuvem, as mensagens passam pelo Supabase e pela Groq para serem respondidas.\n\nUsa modelos abertos, gpt-oss, Qwen e Gemma 4 (Apache 2.0), o motor llama.cpp (MIT), o Python 3.13 (PSF) preparado pela Chaquopy (MIT) e o compilador TinyCC (LGPL 2.1).</string>
+    <string name="about_text">Versão 0.5.0 · modelo %1$s\n\nFeito pela LZD Labs. O histórico fica só neste celular. Na opção Nuvem, as mensagens passam pelo Supabase e pela Groq para serem respondidas.\n\nUsa modelos abertos, gpt-oss, Qwen e Gemma 4 (Apache 2.0), o motor llama.cpp (MIT), o Python 3.13 (PSF) preparado pela Chaquopy (MIT) e o compilador TinyCC (LGPL 2.1).</string>
     <string name="wait_answer">Espere ou pare a resposta primeiro</string>
     <string name="answer_failed">Não consegui responder. Tente uma mensagem menor.</string>
     <string name="copied">Mensagem copiada</string>
@@ -90,4 +90,22 @@
     <string name="ask_fix">Pedir para corrigir</string>
     <string name="cloud_name">Nuvem</string>
     <string name="local_name">No celular · %1$s</string>
+    <string name="order_sent">Fechado! Vou fazer o seu app na minha oficina, na nuvem. Leva alguns minutos, e pode fechar o Noma: eu continuo daqui.</string>
+    <string name="order_ready">%1$s está pronto. É só instalar.</string>
+    <string name="order_failed">Não consegui fazer esse app: %1$s</string>
+    <string name="order_gone">o pedido se perdeu. Peça de novo.</string>
+    <string name="ask_apk">Criar um APK?</string>
+    <string name="ask_apk_text">Eu crio um app de verdade no meu computador, na nuvem, e testo antes de entregar. Leva alguns minutos e não pesa no celular.</string>
+    <string name="ask_apk_yes">Criar APK</string>
+    <string name="ask_apk_always">Sempre criar</string>
+    <string name="ask_apk_no">Só responder</string>
+    <string name="automatic">Fazer sem perguntar</string>
+    <string name="install_apk">Instalar</string>
+    <string name="change_app">Mudar algo</string>
+    <string name="save_apk">Salvar APK</string>
+    <string name="hint_change">O que você quer mudar no app?</string>
+    <string name="allow_install">Para instalar os apps que eu crio, permita que o Noma instale apps e toque em Instalar de novo.</string>
+    <string name="open_settings">Abrir ajustes</string>
+    <string name="installed">App instalado.</string>
+    <string name="install_failed">O Android não instalou o app. %1$s</string>
 </resources>
