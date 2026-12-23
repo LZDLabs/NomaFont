@@ -4,3 +4,4 @@ local.properties
 *.jks
 *.keystore
 app/.cxx/
+__pycache__/

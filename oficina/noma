@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""noma: a linha de comando da oficina. Cria, compila, testa e assina apps Android.
+
+  noma criar "pedido" PASTA     faz tudo, do pedido ao APK
+  noma compilar PASTA           só compila; mostra os erros
+  noma testar PASTA             abre no Android conectado e tira uma foto da tela
+  noma exemplo PASTA            monta o app de referência, sem usar IA
+  noma fila                     pega um pedido feito pelo app, cria e entrega
+"""
+import base64, json, os, pathlib, re, shutil, subprocess, sys, time, unicodedata, urllib.error, urllib.request
+
+AQUI = pathlib.Path(__file__).resolve().parent
+NUVEM = "https://egoktalkrnlhfrglkzcx.supabase.co/functions/v1/"
+MODELOS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+FONTES = {"manrope", "sora", "nunito", "grotesk"}
+IMPORTS = """package noma
+
+import androidx.activity.compose.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.*
+import androidx.compose.material.icons.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.Serializable
+import noma.kit.*
+"""
+
+class Falha(Exception): pass
+avisar = lambda passo: print("•", passo, flush=True)
+_livre = {}
+forte = None  # fila.py liga o modelo mais forte, que escreve o app inteiro de uma vez
+
+def chave():
+    fonte = (AQUI.parent / "app/src/main/kotlin/dev/lzlabs/noma/Cloud.kt").read_text()
+    return re.search(r'eyJ[^"]+', fonte)[0]
+
+def pensar(sistema, pedido, modelo=0, fundo=False):
+    """Pergunta ao modelo, esperando a cota por minuto. Alterna os modelos para esperar menos."""
+    fim = time.time() + 900
+    escolhidos = MODELOS[modelo:] + MODELOS[:modelo]
+    while time.time() < fim:
+        m = min(escolhidos, key=lambda x: max(0, _livre.get(x, 0) - time.time() - (20 if x == escolhidos[0] else 0)))
+        time.sleep(max(0, _livre.get(m, 0) - time.time()))
+        corpo = {"model": m, "think": fundo, "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": pedido}]}
+        req = urllib.request.Request(NUVEM + "noma", json.dumps(corpo).encode(), {"Authorization": "Bearer " + chave(), "Content-Type": "application/json"})
+        try:
+            texto, motivo = "", None
+            with urllib.request.urlopen(req, timeout=180) as r:
+                for linha in r:
+                    o = json.loads(linha)
+                    texto += o.get("t", ""); motivo = o.get("end", motivo)
+            _livre[m] = time.time() + min(62, 6 + 60 * (len(sistema) + len(pedido) + len(texto)) / 3.4 / 7800)
+            if texto.strip(): return re.sub(r"(?s)<think>.*?</think>", "", texto), motivo
+            _livre[m] = time.time() + 20
+        except urllib.error.HTTPError as e:
+            erro = e.read().decode(errors="replace")
+            print(f"  [{m}] {e.code} {erro[:200]}", flush=True)
+            espera = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", erro)
+            _livre[m] = time.time() + (int(espera[1] or 0) * 60 + float(espera[2]) + 1 if espera else 60)
+            if e.code == 400: raise Falha("pedido recusado pela nuvem")
+        except (TimeoutError, urllib.error.URLError, ConnectionError, json.JSONDecodeError):
+            _livre[m] = time.time() + 15
+    raise Falha("a cota grátis da nuvem acabou por hoje")
+
+def pensar_forte(sistema, pedido, foto=None):
+    for tentativa in range(3):
+        try:
+            texto = ""
+            with forte(sistema, pedido, foto) as r:
+                for linha in r:
+                    if not linha.startswith(b"data:"): continue
+                    for c in json.loads(linha[5:]).get("candidates", [])[:1]:
+                        texto += "".join(p.get("text", "") for p in c.get("content", {}).get("parts", []) if not p.get("thought"))
+            if texto.strip(): return texto
+        except urllib.error.HTTPError as e:
+            detalhe = e.read().decode(errors="replace")[:600]
+            print("  forte:", e.code, flush=True)
+            if e.code == 501: return None
+            if e.code == 429 and "PerDay" in detalhe: raise Falha("a cota grátis do Gemini acabou por hoje; ela volta amanhã")
+            if e.code in (400, 401, 403): raise Falha("o Gemini recusou o pedido; confira a chave no Supabase")
+        except (OSError, json.JSONDecodeError) as e: print("  forte:", type(e).__name__, flush=True)
+        time.sleep(35)
+    raise Falha("o Gemini não respondeu")
+
+def aplicar(texto, pasta, plano):
+    """Lê a resposta do modelo: arquivos inteiros ou trocas, cada um depois de '=== Nome.kt'. Devolve o que mudou."""
+    src, mudou = pasta / "app/src/main/java/noma", []
+    partes = re.split(r"^=== *`?([A-Z]\w{1,40}\.kt)`?[^\n]*$", texto, flags=re.M)
+    for nome, conteudo in zip(partes[1::2], partes[2::2]):
+        if nome == "MainActivity.kt": continue
+        if "<<<<" in conteudo:
+            if (src / nome).exists() and trocar(src / nome, conteudo): mudou.append(nome)
+        elif re.search(r"\b(fun|class|val|object)\b", conteudo):
+            (src / nome).write_text(arrumar(bloco(conteudo, "kotlin|kt"), plano)); mudou.append(nome)
+        if nome in mudou and nome not in [a["nome"] for a in plano["arquivos"]]: plano["arquivos"].insert(0, {"nome": nome, "papel": ""})
+    return mudou
+
+def trocar(arq, texto):
+    novo, trocas = arq.read_text(), 0
+    for m in re.finditer(r"<<<<+[^\n]*\n(.*?)\n====+[^\n]*\n(.*?)\n?>>>>+", texto, re.S):
+        if not m[1].strip(): continue
+        achou = [m[1]] if novo.count(m[1]) == 1 else re.findall(
+            # Aceita diferença só de recuo.
+            r"[ \t]*" + r"\s*\n\s*".join(re.escape(l.strip()) for l in m[1].strip().splitlines()), novo)
+        if len(achou) == 1: novo = novo.replace(achou[0], m[2]); trocas += 1
+    if trocas: arq.write_text(novo)
+    return trocas
+
+FORMATO_TROCA = """Responda só com o que muda. Para mudar um trecho, escreva o nome do arquivo e as trocas; o trecho antigo é copiado exatamente e é único no arquivo:
+=== Arquivo.kt
+<<<<
+trecho antigo
+====
+trecho novo
+>>>>
+Para um arquivo novo ou reescrito, ponha o arquivo inteiro depois do nome, num bloco ```kotlin."""
+
+def todos(pasta, plano):
+    src = pasta / "app/src/main/java/noma"
+    return "\n\n".join(f"=== {a['nome']}\n```kotlin\n{corpo((src / a['nome']).read_text())}```" for a in plano["arquivos"] if (src / a["nome"]).exists())
+
+def referencia():
+    nomes = ["Dados.kt", "TelaHoje.kt", "TelaSemana.kt", "App.kt"]
+    return "\n\nAPP DE REFERÊNCIA: este é o nível mínimo de cuidado. Aprenda o jeito e supere; não copie o assunto nem o desenho.\n" + \
+        "\n".join(f"=== {n}\n```kotlin\n{(AQUI / 'exemplo' / n).read_text()}```" for n in nomes)
+
+def criar_forte(plano, pasta):
+    avisar("Escrevendo o app")
+    texto = pensar_forte(guia(plano) + referencia(), f"""Plano do app:
+{json.dumps(plano, ensure_ascii=False, indent=1)}
+
+Escreva o app completo, todos os arquivos do plano (pode acrescentar arquivos). Capriche em cada tela: estados vazios, animações curtas, prévias visuais, detalhes que surpreendem.
+Antes de cada arquivo escreva uma linha "=== Nome.kt" e depois o arquivo inteiro num bloco ```kotlin.""")
+    feitos = aplicar(texto, pasta, plano)
+    if "App.kt" not in feitos: raise Falha("o modelo não escreveu o app inteiro")
+    avisar(f"Escreveu {len(feitos)} arquivos")
+
+def revisar(plano, pasta):
+    """Mostra a foto da tela ao modelo, como faria um diretor de arte. Se a mudança quebrar o app, volta atrás."""
+    avisar("Olhando a tela para melhorar o visual")
+    src = pasta / "app/src/main/java/noma"
+    antes = {p: p.read_text() for p in src.glob("*.kt")}; antigo = [dict(a) for a in plano["arquivos"]]
+    try:
+        texto = pensar_forte(guia(plano), f"""Esta é a foto da primeira tela do app {plano['nome']} num celular. Critique como um diretor de arte exigente: hierarquia, alinhamento, contraste, texto cortado, vazio sem graça, excesso.
+Corrija os problemas que você vê na foto e os que o código mostra nas outras telas. Se já está ótimo, responda só OK.
+
+{todos(pasta, plano)}
+
+{FORMATO_TROCA}""", base64.b64encode((pasta / "tela.png").read_bytes()).decode())
+        if not aplicar(texto, pasta, plano): return
+        compilar_ate_passar(pasta, plano, 2); compilar(pasta)
+        if not testar(pasta): avisar("Visual revisado"); return
+    except Falha as e: print("  revisão descartada:", e, flush=True)
+    for p in src.glob("*.kt"): p.unlink()
+    for p, codigo in antes.items(): p.write_text(codigo)
+    plano["arquivos"] = antigo
+    compilar(pasta); testar(pasta)
+
+def mudar(pedido, pasta):
+    """Muda um app que já existe, mantendo nome e chave para instalar por cima."""
+    pasta = pathlib.Path(pasta).resolve(); plano = json.loads((pasta / "plano.json").read_text())
+    if not forte: raise Falha("mudar um app precisa do Gemini")
+    versao = int(re.search(r"versao=(\d+)", (pasta / "identidade.properties").read_text())[1]) + 1
+    montar(plano, pasta, versao)
+    avisar("Mudando o app")
+    if not aplicar(pensar_forte(guia(plano), f"App {plano['nome']}:\n{todos(pasta, plano)}\n\nA pessoa pediu: {pedido}\n\n{FORMATO_TROCA}"), pasta, plano):
+        raise Falha("não consegui fazer essa mudança")
+    return terminar(plano, pasta)
+
+def bloco(texto, tipo):
+    m = re.search(rf"```(?:{tipo})?[^\n]*\n(.*?)(?:\n```|\Z)", texto, re.S)
+    return (m[1] if m else texto).strip()
+
+def apelido(nome):
+    limpo = unicodedata.normalize("NFD", nome.lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", limpo)[:24] or "app"
+
+# ---------- plano ----------
+def planejar(pedido):
+    sistema = """Você é diretor de produto e de design de um estúdio premiado de apps Android. Responda só com um JSON.
+Pense no que a pessoa realmente quer e desenhe um app completo, enxuto e com personalidade; nada genérico.
+{"nome": "curto e marcante, até 14 letras", "resumo": "uma frase", "conceito_visual": "2 frases: clima, formas, o que é o destaque de cada tela",
+"cores": {"fundo": "#RRGGBB muito escuro ou muito claro, com leve tinta", "principal": "#RRGGBB viva", "secundaria": "#RRGGBB que combina em degradê"},
+"fonte": "manrope|sora|nunito|grotesk", "icone": "nome de um Material Symbol em inglês, ex.: keyboard, water_drop", "teclado": false,
+"arquivos": [{"nome": "Dados.kt", "papel": "classes @Serializable e dados de exemplo; liste nomes e campos"}, {"nome": "TelaInicio.kt", "papel": "assinatura exata da função e tudo que mostra e faz"}, …, {"nome": "App.kt", "papel": "@Composable fun App(): estado e troca de telas"}]}
+"teclado": true quando o app cria ou fornece um teclado para digitar no celular (existe um motor de teclado pronto).
+De 4 a 7 arquivos. Dados.kt vem primeiro e App.kt por último. Em cada papel escreva as assinaturas completas com tipos, para os arquivos encaixarem. Cada arquivo com até 170 linhas. Sem internet, login ou servidor."""
+    if "teclad" in pedido.lower(): sistema += "\n" + (AQUI / "GUIA-TECLADO.md").read_text()
+    for modelo in (0, 1, 0):
+        texto = pensar_forte(sistema, "Pedido da pessoa: " + pedido) if forte else pensar(sistema, "Pedido da pessoa: " + pedido, modelo, fundo=True)[0]
+        try:
+            p = json.loads(re.search(r"\{.*\}", texto, re.S)[0])
+            p["cores"] = {k: re.fullmatch(r"#([0-9A-Fa-f]{6})", p["cores"][k])[1].upper() for k in ("fundo", "principal", "secundaria")}
+            p["arquivos"] = [a for a in p["arquivos"] if re.fullmatch(r"[A-Z]\w{1,40}\.kt", a["nome"]) and a["nome"] not in ("MainActivity.kt", "App.kt")][:6] + \
+                [a for a in p["arquivos"] if a["nome"] == "App.kt"][:1]
+            if len(p["arquivos"]) < 2 or p["arquivos"][-1]["nome"] != "App.kt": raise ValueError("arquivos")
+            p["nome"] = re.sub(r"[<>&\"'\\]", "", str(p["nome"]))[:24].strip() or "Meu app"
+            p["fonte"] = p.get("fonte") if p.get("fonte") in FONTES else "manrope"
+            p["teclado"] = p.get("teclado") is True
+            return p
+        except (TypeError, KeyError, ValueError, AttributeError) as e:
+            print("  plano inválido:", repr(e), flush=True)
+    raise Falha("não consegui planejar esse app")
+
+def montar(plano, pasta, versao=1):
+    """Copia a base e escreve o que é próprio deste app."""
+    shutil.copytree(AQUI / "base", pasta, dirs_exist_ok=True, ignore=shutil.ignore_patterns("build", ".gradle"))
+    res, src = pasta / "app/src/main/res", pasta / "app/src/main/java/noma"
+    c = plano["cores"]
+    esc = "".join(ch if ord(ch) < 128 else f"\\u{ord(ch):04x}" for ch in plano["nome"])
+    (pasta / "identidade.properties").write_text(f"id=br.noma.{apelido(plano['nome'])}\nnome={esc}\nversao={versao}\n")
+    (res / "values/cores.xml").write_text(f'<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="fundo">#{c["fundo"]}</color></resources>\n')
+    (res / "drawable/icone_fundo.xml").write_text('<shape xmlns:android="http://schemas.android.com/apk/res/android"><gradient android:angle="315" '
+        f'android:startColor="#{c["principal"]}" android:endColor="#{c["secundaria"]}" /></shape>\n')
+    (res / "drawable/icone_simbolo.xml").write_text(simbolo(plano.get("icone", "widgets")))
+    (res / "drawable/icone_frente.xml").write_text('<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/icone_simbolo" android:inset="29%" />\n')
+    (src / "kit/Identidade.kt").write_text(f"""package noma.kit
+
+import androidx.compose.ui.graphics.Color
+import noma.R
+
+object Identidade {{
+    val fundo = Color(0xFF{c['fundo']})
+    val principal = Color(0xFF{c['principal']})
+    val secundaria = Color(0xFF{c['secundaria']})
+    val fonte = familia(R.font.{plano['fonte']})
+}}
+""")
+    (src / "MainActivity.kt").write_text("""package noma
+
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import noma.kit.Identidade
+import noma.kit.NomaTema
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val barras = if (Identidade.fundo.luminance() < 0.4f) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(barras, barras)
+        super.onCreate(savedInstanceState)
+        setContent { NomaTema { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App() } } }
+    }
+}
+""")
+    servico = """
+        <service android:name="noma.teclado.ServicoDeTeclado" android:label="@string/nome_do_app" android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/teclado" />
+        </service>""" if plano["teclado"] else ""
+    if not plano["teclado"]:
+        shutil.rmtree(src / "teclado", ignore_errors=True); (res / "xml/teclado.xml").unlink(missing_ok=True)
+    (pasta / "app/src/main/AndroidManifest.xml").write_text(f"""<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application android:label="@string/nome_do_app" android:icon="@mipmap/icone" android:theme="@style/Base" android:allowBackup="true">
+        <activity android:name="noma.MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>{servico}
+    </application>
+</manifest>
+""")
+    (pasta / "plano.json").write_text(json.dumps(plano, ensure_ascii=False, indent=1))
+
+def simbolo(nome):
+    for n in (re.sub(r"[^a-z0-9_]", "", nome.lower()), "widgets"):
+        try:
+            url = f"https://raw.githubusercontent.com/google/material-design-icons/master/symbols/android/{n}/materialsymbolsrounded/{n}_fill1_24px.xml"
+            x = urllib.request.urlopen(url, timeout=20).read().decode()
+            return re.sub(r'android:tint="[^"]*"', "", re.sub(r'android:fillColor="[^"]*"', 'android:fillColor="#FFFFFFFF"', x))
+        except (OSError, ValueError): pass
+    return ('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">'
+        '<path android:fillColor="#FFFFFFFF" android:pathData="M12,2L22,12L12,22L2,12Z" /></vector>')
+
+# ---------- escrita ----------
+def guia(plano):
+    return (AQUI / "GUIA.md").read_text() + ((AQUI / "GUIA-TECLADO.md").read_text() if plano["teclado"] else "")
+
+def assinaturas(codigo):
+    """O que os outros arquivos precisam saber deste: declarações públicas do nível de cima."""
+    limpo, saida = codigo, []
+    for m in re.finditer(r"^(?:@Serializable\s+)?(?:@Composable\s+)?((?:data |enum |sealed )?(?:class|object|fun|val|var|interface) [^\n{=]*(?:\((?:[^()]|\([^()]*\))*\))?[^\n{=]*)", limpo, re.M):
+        if "private" not in m[0]: saida.append(re.sub(r"\s+", " ", m[0]).strip())
+    for m in re.finditer(r"^enum class[^{]*\{([^}]{0,300})", limpo, re.M): saida.append("// valores do enum: " + re.sub(r"\s+", " ", m[1]))
+    return "\n".join(saida)[:2600]
+
+def arrumar(codigo, plano):
+    linhas = [l for l in codigo.splitlines() if not re.match(r"\s*package ", l)]
+    extras = [l for l in linhas if re.match(r"\s*import (java|android|kotlin)\.", l)]
+    corpo = [l for l in linhas if not re.match(r"\s*import ", l)]
+    teclado = "import noma.teclado.*\n" if plano["teclado"] else ""
+    return IMPORTS + teclado + "\n".join(dict.fromkeys(extras)) + "\n\n" + "\n".join(corpo).strip() + "\n"
+
+def corpo(codigo): return codigo.split("\n\n", 2)[-1] if codigo.startswith("package") else codigo
+
+def escrever(plano, pasta):
+    src = pasta / "app/src/main/java/noma"
+    feitos = {}
+    for i, a in enumerate(plano["arquivos"]):
+        avisar(f"Escrevendo {a['nome']} ({i + 1} de {len(plano['arquivos'])})")
+        resumo = f"App: {plano['nome']} — {plano.get('resumo', '')}\nVisual: {plano.get('conceito_visual', '')}\nArquivos:\n" + \
+            "\n".join(f"- {x['nome']}: {str(x.get('papel', ''))[:700]}" for x in plano["arquivos"])
+        prontos = "\n".join(f"// {n}\n{assinaturas(c)}" for n, c in feitos.items())
+        texto, motivo = pensar(guia(plano), f"{resumo}\n\nJá escritos (use exatamente estas assinaturas):\n{prontos or '(nenhum)'}\n\n"
+            f"Escreva agora {a['nome']} completo, em até 170 linhas, num único bloco ```kotlin. Não redeclare nada que já existe. Funções auxiliares devem ser private.", 0)
+        if motivo == "length":
+            texto, _ = pensar(guia(plano), f"{resumo}\n\nJá escritos:\n{prontos}\n\nEscreva {a['nome']} completo, bem enxuto, em até 110 linhas, num único bloco ```kotlin.", 1)
+        feitos[a["nome"]] = arrumar(bloco(texto, "kotlin|kt"), plano)
+        (src / a["nome"]).write_text(feitos[a["nome"]])
+
+# ---------- compilar e corrigir ----------
+def rodar(args, **k): return subprocess.run(args, capture_output=True, text=True, errors="replace", **k)
+
+def compilar(pasta, tarefa="assembleRelease"):
+    r = rodar(["./gradlew", "--console=plain", "-q", ":app:" + tarefa], cwd=pasta)
+    saida = r.stdout + r.stderr
+    erros = {}
+    for m in re.finditer(r"^e: file://(\S+?):(\d+):(\d+) (.*)$", saida, re.M):
+        erros.setdefault(pathlib.Path(m[1]).name, []).append((int(m[2]), m[4]))
+    if r.returncode and not erros: raise Falha("a compilação falhou: " + saida[-1500:])
+    return erros
+
+def corrigir(pasta, plano, nome, problema):
+    arq = pasta / "app/src/main/java/noma" / nome
+    util = corpo(arq.read_text())
+    outros = "\n".join(f"// {p.name}\n{assinaturas(p.read_text())}" for p in arq.parent.glob("*.kt") if p.name not in (nome, "MainActivity.kt"))
+    pedido = f"""O arquivo {nome} tem problemas:
+{problema}
+
+Outros arquivos:
+{outros[:3500]}
+
+{nome}:
+```kotlin
+{util}
+```
+Corrija com o menor número de trocas. Responda só com blocos assim, cada trecho antigo copiado exatamente do arquivo e único nele:
+<<<<
+trecho antigo
+====
+trecho novo
+>>>>"""
+    for tentativa in range(2):
+        texto, _ = pensar(guia(plano) if len(util) < 9000 else "Você corrige Kotlin com Jetpack Compose.", pedido, tentativa, fundo=tentativa == 0)
+        if trocar(arq, texto): return
+
+def compilar_ate_passar(pasta, plano, rodadas=6):
+    for n in range(rodadas):
+        avisar("Compilando" if n == 0 else f"Compilando de novo (tentativa {n + 1})")
+        erros = compilar(pasta, "compileReleaseKotlin")
+        if not erros: return
+        total = sum(map(len, erros.values()))
+        avisar(f"Corrigindo {total} erro{'s' if total > 1 else ''} de compilação")
+        relato = {}
+        for nome, lista in erros.items():
+            arq = pasta / "app/src/main/java/noma" / nome
+            if not arq.exists(): raise Falha(f"erro na base, em {nome}: {lista[:3]}")
+            linhas = arq.read_text().splitlines()
+            print("\n".join(f"    {nome}:{l} {m}" for l, m in lista[:8]), flush=True)
+            relato[nome] = "\n".join(f"- {m}\n  na linha: {linhas[l - 1].strip()}" for l, m in lista[:25 if forte else 12])
+        if forte:
+            aplicar(pensar_forte(guia(plano), f"{todos(pasta, plano)}\n\nErros do compilador:\n" + "\n".join(f"{n}:\n{t}" for n, t in relato.items()) +
+                f"\n\nCorrija todos os erros, e outros do mesmo tipo que você notar.\n{FORMATO_TROCA}"), pasta, plano)
+        else:
+            for nome, texto in relato.items(): corrigir(pasta, plano, nome, texto)
+    if compilar(pasta, "compileReleaseKotlin"): raise Falha("não consegui corrigir todos os erros de compilação")
+
+# ---------- testar ----------
+def adb(*a, **k): return rodar([os.path.join(os.environ.get("ANDROID_HOME", ""), "platform-tools/adb"), *a], **k)
+
+def testar(pasta, foto="tela.png"):
+    """Abre o app e devolve o erro, se ele fechar sozinho."""
+    ident = dict(l.split("=", 1) for l in (pasta / "identidade.properties").read_text().splitlines() if "=" in l)["id"]
+    apk = pasta / "app/build/outputs/apk/release/app-release.apk"
+    adb("uninstall", ident)
+    for _ in range(6):  # logo depois de ligar, o Android ainda recusa instalações
+        r = adb("install", str(apk))
+        if "Success" in r.stdout: break
+        time.sleep(10)
+    if "Success" not in r.stdout: raise Falha("o APK não instalou: " + (r.stdout + r.stderr)[-400:])
+    adb("logcat", "-c")
+    adb("shell", "am", "start", "-W", "-n", ident + "/noma.MainActivity")
+    time.sleep(6)
+    queda = adb("logcat", "-d", "-b", "crash").stdout
+    if "FATAL EXCEPTION" in queda:
+        return "\n".join(re.sub(r"^\S+ \S+ +\d+ +\d+ E AndroidRuntime: ", "", l) for l in queda.splitlines())[:2200]
+    with open(pasta / foto, "wb") as f:
+        subprocess.run([os.path.join(os.environ.get("ANDROID_HOME", ""), "platform-tools/adb"), "exec-out", "screencap", "-p"], stdout=f)
+    return None
+
+def exemplo(pasta):
+    """Monta o app de referência sem gastar IA: testa a oficina inteira."""
+    pasta = pathlib.Path(pasta).resolve(); pasta.mkdir(parents=True, exist_ok=True)
+    plano = json.loads((AQUI / "exemplo/plano.json").read_text()); montar(plano, pasta)
+    for a in plano["arquivos"]: (pasta / "app/src/main/java/noma" / a["nome"]).write_text(arrumar((AQUI / "exemplo" / a["nome"]).read_text(), plano))
+    return terminar(plano, pasta)
+
+def tem_android():
+    """Espera o Android que está ligando, se houver um."""
+    fim = time.time() + (240 if os.environ.get("CI") else 5)
+    while time.time() < fim:
+        if adb("shell", "getprop", "sys.boot_completed").stdout.strip() == "1": return True
+        time.sleep(4)
+    return False
+
+def criar(pedido, pasta):
+    pasta = pathlib.Path(pasta).resolve(); pasta.mkdir(parents=True, exist_ok=True)
+    avisar("Planejando o app")
+    plano = planejar(pedido)
+    avisar(f"Plano pronto: {plano['nome']} — {plano.get('resumo', '')}"[:160])
+    montar(plano, pasta)
+    (criar_forte if forte else escrever)(plano, pasta)
+    return terminar(plano, pasta)
+
+def terminar(plano, pasta):
+    compilar_ate_passar(pasta, plano)
+    for n in range(3):
+        avisar("Gerando o APK"); compilar(pasta)
+        if not tem_android(): avisar("Sem Android aqui para testar"); break
+        avisar("Abrindo num Android de teste")
+        queda = testar(pasta)
+        if not queda:
+            avisar("O app abriu sem erros")
+            if forte: revisar(plano, pasta)
+            break
+        print(queda, flush=True)
+        if n == 2: raise Falha("o app fecha ao abrir e não consegui corrigir")
+        avisar("O app fechou sozinho; corrigindo")
+        nomes = [a["nome"] for a in plano["arquivos"]]
+        # A versão final não guarda os nomes dos arquivos; procura pela função citada.
+        alvo = next((x for x in nomes if x[:-3] + "Kt" in queda or x in queda), "App.kt")
+        if forte: aplicar(pensar_forte(guia(plano), f"{todos(pasta, plano)}\n\nO app fecha ao abrir com:\n{queda}\n\n{FORMATO_TROCA}"), pasta, plano)
+        else: corrigir(pasta, plano, alvo, "O app fecha ao abrir com:\n" + queda)
+        compilar_ate_passar(pasta, plano, 4)
+    (pasta / "plano.json").write_text(json.dumps(plano, ensure_ascii=False, indent=1))
+    apk = pasta / "app/build/outputs/apk/release/app-release.apk"
+    avisar(f"APK pronto · {apk.stat().st_size / 1e6:.1f} MB".replace(".", ","))
+    return apk
+
+if __name__ == "__main__":
+    try:
+        match sys.argv[1:]:
+            case ["criar", pedido, pasta]: print(criar(pedido, pasta))
+            case ["continuar", pasta]: p = pathlib.Path(pasta).resolve(); print(terminar(json.loads((p / "plano.json").read_text()), p))
+            case ["exemplo", pasta]: print(exemplo(pasta))
+            case ["compilar", pasta]: print(compilar(pathlib.Path(pasta).resolve()) or "sem erros")
+            case ["testar", pasta]: print(testar(pathlib.Path(pasta).resolve()) or "abriu sem erros")
+            case ["fila"]:
+                import fila; fila.atender(sys.modules["__main__"])
+            case _: sys.exit(__doc__)
+    except Falha as e: sys.exit("✗ " + str(e))

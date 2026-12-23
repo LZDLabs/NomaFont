@@ -1,0 +1,3 @@
+{"nome": "Gotas", "resumo": "Acompanha a água que você bebe", "conceito_visual": "Noite no fundo do mar.",
+ "cores": {"fundo": "07131F", "principal": "2FB5FF", "secundaria": "2FF0D0"}, "fonte": "sora", "icone": "water_drop", "teclado": false,
+ "arquivos": [{"nome": "Dados.kt"}, {"nome": "TelaHoje.kt"}, {"nome": "TelaSemana.kt"}, {"nome": "App.kt"}]}
