@@ -45,7 +45,7 @@ Java_dev_lzlabs_noma_NativeEngine_setStop(JNIEnv *, jobject, jlong handle, jbool
 
 // parts alterna papel e conteúdo: [papel, texto, papel, texto, ...]
 extern "C" JNIEXPORT jboolean JNICALL
-Java_dev_lzlabs_noma_NativeEngine_generate(JNIEnv * env, jobject, jlong handle, jobjectArray parts, jint max_new, jobject sink) {
+Java_dev_lzlabs_noma_NativeEngine_generate(JNIEnv * env, jobject, jlong handle, jobjectArray parts, jint max_new, jint think, jobject sink) {
     std::vector<Message> messages;
     const jsize n = env->GetArrayLength(parts);
     for (jsize i = 0; i + 1 < n; i += 2) {
@@ -55,13 +55,13 @@ Java_dev_lzlabs_noma_NativeEngine_generate(JNIEnv * env, jobject, jlong handle, 
         env->DeleteLocalRef(role);
         env->DeleteLocalRef(content);
     }
-    const jmethodID on_text = env->GetMethodID(env->GetObjectClass(sink), "onText", "([B)V");
-    return reinterpret_cast<Engine *>(handle)->generate(messages, max_new, [&](const std::string & text) {
+    const jmethodID on_text = env->GetMethodID(env->GetObjectClass(sink), "onText", "([BZ)Z");
+    return reinterpret_cast<Engine *>(handle)->generate(messages, max_new, think, [&](const std::string & text, bool thinking) {
         jbyteArray bytes = env->NewByteArray(text.size());
         if (!bytes) return false;
         env->SetByteArrayRegion(bytes, 0, text.size(), reinterpret_cast<const jbyte *>(text.data()));
-        env->CallVoidMethod(sink, on_text, bytes);
+        const bool more = env->CallBooleanMethod(sink, on_text, bytes, (jboolean) thinking);
         env->DeleteLocalRef(bytes);
-        return !env->ExceptionCheck();
+        return more && !env->ExceptionCheck();
     });
 }

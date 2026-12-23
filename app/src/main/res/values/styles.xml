@@ -7,6 +7,7 @@
     <color name="on_accent">#241A05</color>
     <color name="user">#2D4A6B</color>
     <color name="text">#EEF1F6</color>
+    <color name="code">#BFD6C4</color>
     <color name="muted">#A3ACBD</color>
 
     <style name="Noma" parent="android:Theme.Material.NoActionBar">

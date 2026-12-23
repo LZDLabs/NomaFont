@@ -29,14 +29,14 @@ int main(int argc, char ** argv) {
     const std::string kSystem = read_system();
     CHECK(kSystem.size() > 100);
     Engine e;
-    CHECK(e.load(argv[1], 1280, 4));
+    CHECK(e.load(argv[1], 2048, 4));
     CHECK(e.prime(kSystem));
     std::vector<Message> chat{{"system", kSystem}};
     auto ask = [&](const std::string & q, int max_new = 150) {
         chat.push_back({"user", q});
         std::string out;
         const auto t0 = std::chrono::steady_clock::now();
-        const bool ok = e.generate(chat, max_new, [&](const std::string & t) { out += t; return true; });
+        const bool ok = e.generate(chat, max_new, 0, [&](const std::string & t, bool) { out += t; return true; });
         printf("\n> %.80s\n%s\n[%.1fs]\n", q.c_str(), out.c_str(), std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         chat.push_back({"assistant", out});
         return ok && !out.empty();
@@ -61,7 +61,7 @@ int main(int argc, char ** argv) {
     // Parar no meio.
     int pieces = 0;
     chat.push_back({"user", "Conte até cem."});
-    CHECK(e.generate(chat, 150, [&](const std::string &) { if (++pieces == 5) e.stop(); return true; }));
+    CHECK(e.generate(chat, 150, 0, [&](const std::string &, bool) { if (++pieces == 5) e.stop(); return true; }));
     CHECK(pieces == 5);
     e.clear_stop();
     // Parar enquanto ainda lê uma pergunta longa: volta logo, sem texto, e a conversa segue.
@@ -72,7 +72,7 @@ int main(int argc, char ** argv) {
     std::string out;
     std::thread stopper([&] { std::this_thread::sleep_for(std::chrono::milliseconds(200)); e.stop(); });
     const auto t0 = std::chrono::steady_clock::now();
-    CHECK(e.generate(chat, 150, [&](const std::string & t) { out += t; return true; }));
+    CHECK(e.generate(chat, 150, 0, [&](const std::string & t, bool) { out += t; return true; }));
     const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     stopper.join();
     printf("parada na leitura: %.3fs\n", took);
@@ -81,5 +81,21 @@ int main(int argc, char ** argv) {
     chat.resize(1);
     CHECK(ask("Qual é a capital da França?"));
     CHECK(chat.back().content.find("Paris") != std::string::npos);
+    // Pensando: o raciocínio vem separado, respeita o limite e não vaza para a resposta.
+    for (int budget : {400, 40}) {
+        chat.push_back({"user", "Tenho 3 caixas com 12 ovos cada e quebrei 7 ovos. Quantos sobraram?"});
+        std::string thought, answer;
+        const auto t = std::chrono::steady_clock::now();
+        CHECK(e.generate(chat, 150, budget, [&](const std::string & x, bool thinking) { (thinking ? thought : answer) += x; return true; }));
+        printf("\n[limite %d] pensou %zu bytes, %.1fs\n%s\n", budget, thought.size(),
+               std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count(), answer.c_str());
+        CHECK(!thought.empty() && !answer.empty());
+        CHECK(answer.find("think") == std::string::npos && answer.find("channel") == std::string::npos);
+        chat.push_back({"assistant", answer});
+        // Depois de pensar, a próxima resposta não pode reler tudo.
+        const auto t1 = std::chrono::steady_clock::now();
+        CHECK(ask("Obrigado!", 20));
+        CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count() < 12);
+    }
     puts("\nmotor OK");
 }

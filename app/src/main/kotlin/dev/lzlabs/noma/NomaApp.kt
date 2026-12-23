@@ -3,6 +3,7 @@ package dev.lzlabs.noma
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -11,7 +12,7 @@ import java.util.concurrent.Executors
  * Tudo aqui é lido e alterado na thread principal; só o motor roda na thread [worker].
  */
 class NomaApp : Application() {
-    enum class Phase { SETUP, VERIFYING, LOADING, READY, ANSWERING, LOAD_FAILED }
+    enum class Phase { SETUP, VERIFYING, LOADING, READY, ANSWERING, RUNNING, INSTALLING, LOAD_FAILED }
 
     lateinit var store: ModelStore
         private set
@@ -22,6 +23,19 @@ class NomaApp : Application() {
         private set
     var onChange: (() -> Unit)? = null
 
+    lateinit var workshop: Workshop
+        private set
+    private lateinit var sandbox: Sandbox
+    val busy get() = phase == Phase.ANSWERING || phase == Phase.RUNNING || phase == Phase.INSTALLING
+
+    var think: Boolean
+        get() = getSharedPreferences("noma", MODE_PRIVATE).getBoolean("think", false)
+        set(value) = getSharedPreferences("noma", MODE_PRIVATE).edit().putBoolean("think", value).apply()
+
+    /** Fixo durante a conversa: mudar as instruções obrigaria o modelo a reler tudo. */
+    private var system = ""
+    private var stopped = false
+
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var handle = 0L
@@ -30,8 +44,12 @@ class NomaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Esta classe também abre no processo isolado, que não pode tocar em arquivo nenhum.
+        if (Process.myUid() % 100_000 >= 90_000) return
         store = ModelStore(this)
         store.deleteRetired()
+        workshop = Workshop(this)
+        sandbox = Sandbox(this)
         messages += Chat.load(historyFile)
     }
 
@@ -68,6 +86,8 @@ class NomaApp : Application() {
 
     private fun loadModel() {
         set(Phase.LOADING)
+        refreshSystem()
+        val instructions = system.toByteArray()
         val path = store.file(store.selected).path
         val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
         worker.execute {
@@ -81,40 +101,111 @@ class NomaApp : Application() {
             main.post {
                 handle = loaded
                 set(if (loaded != 0L) Phase.READY else Phase.LOAD_FAILED)
-                if (loaded != 0L) worker.execute { NativeEngine.prime(loaded, Chat.SYSTEM_PROMPT.toByteArray()) }
+                if (loaded != 0L) worker.execute { NativeEngine.prime(loaded, instructions) }
             }
         }
     }
 
+    private fun refreshSystem() {
+        system = listOf(Chat.SYSTEM_PROMPT, workshop.describe()).filter { it.isNotEmpty() }.joinToString("\n\n")
+    }
+
     fun send(text: String) {
         if (phase != Phase.READY) return
-        messages += ChatMessage(true, text)
-        val parts = Chat.toParts(Chat.SYSTEM_PROMPT, messages)
-        val answer = ChatMessage(false, "")
+        messages += ChatMessage(ChatMessage.From.USER, text)
+        stopped = false
+        answer(FIXES)
+    }
+
+    /** Gera uma resposta. Se ela tiver um programa, executa; se ele falhar, pede a correção até [fixes] vezes. */
+    private fun answer(fixes: Int) {
+        val parts = Chat.toParts(system, messages)
+        val answer = ChatMessage(ChatMessage.From.NOMA, "")
         messages += answer
         val engine = handle
+        val thinkLimit = if (think) MAX_THINK else 0
         NativeEngine.setStop(engine, false)
         save()
         set(Phase.ANSWERING)
         worker.execute {
-            val ok = NativeEngine.generate(engine, parts, MAX_ANSWER) { utf8 ->
+            val written = StringBuilder()
+            val ok = NativeEngine.generate(engine, parts, MAX_ANSWER, thinkLimit) { utf8, thinking ->
                 val piece = utf8.decodeToString()
+                if (!thinking) written.append(piece)
                 main.post {
-                    answer.text += piece
+                    if (thinking) answer.thinking += piece else answer.text += piece
                     onChange?.invoke()
                 }
+                // Com o programa completo, para aqui: quem mostra o resultado é a execução, não um palpite.
+                thinking || !piece.contains('`') || Chat.code(written.toString()) == null
             }
-            main.post {
-                if (answer.text.isBlank()) {
-                    messages.remove(answer)
-                    // Sem resposta, a pergunta sai do histórico para não travar as próximas.
-                    if (!ok) messages.removeAt(messages.lastIndex)
-                }
-                failedText = if (ok) null else text
-                save()
-                set(Phase.READY)
+            main.post { finishAnswer(answer, ok, fixes) }
+        }
+    }
+
+    private fun finishAnswer(answer: ChatMessage, ok: Boolean, fixes: Int) {
+        val question = messages.getOrNull(messages.lastIndex - 1)
+        if (answer.text.isBlank()) {
+            messages.remove(answer)
+            // Sem resposta, a pergunta sai do histórico para não travar as próximas.
+            if (!ok && question != null && question.fromUser) {
+                messages.remove(question)
+                failedText = question.text
             }
         }
+        save()
+        val code = Chat.code(answer.text)
+        if (code != null && !stopped) execute(code, fixes) else set(Phase.READY)
+    }
+
+    private fun execute(code: Code, fixes: Int) {
+        set(Phase.RUNNING)
+        worker.execute {
+            val result = runCatching { sandbox.run(code.language, code.source, workshop.files(), workshop.wheels()) }
+                .getOrElse { RunResult(false, "", "O ambiente falhou: ${it.message}") }
+            val saved = workshop.save(result.files)
+            main.post {
+                messages += ChatMessage(ChatMessage.From.RESULT, Chat.resultText(result, saved), ok = result.ok, missing = result.missing)
+                save()
+                // Pacote que falta depende da pessoa: a tela oferece a instalação.
+                if (!result.ok && result.missing.isEmpty() && fixes > 0 && !stopped) answer(fixes - 1) else set(Phase.READY)
+            }
+        }
+    }
+
+    fun runAgain(code: Code) {
+        if (phase != Phase.READY) return
+        stopped = false
+        execute(code, 0)
+    }
+
+    /** Trabalho com internet ou compilador, fora da tela. Erros viram texto. */
+    fun <T> background(work: () -> T, done: (Result<T>) -> Unit) {
+        if (phase != Phase.READY) return
+        set(Phase.INSTALLING)
+        worker.execute {
+            val result = runCatching(work)
+            main.post {
+                set(Phase.READY)
+                done(result)
+            }
+        }
+    }
+
+    /** Depois de instalar, roda de novo o último programa. */
+    fun retryLast() {
+        val code = messages.lastOrNull { it.from == ChatMessage.From.NOMA }?.let { Chat.code(it.text) } ?: return
+        if (phase != Phase.READY) return
+        stopped = false
+        execute(code, FIXES)
+    }
+
+    /** O pacote não serve ou não foi aceito: o Noma refaz sem ele. */
+    fun solveWithout(module: String) {
+        if (phase != Phase.READY) return
+        messages += ChatMessage(ChatMessage.From.RESULT, "O módulo $module não está disponível. Faça sem ele, só com a biblioteca padrão.", ok = false)
+        stopped = false
+        answer(FIXES - 1)
     }
 
     /** Pergunta que o motor não conseguiu responder; a tela devolve o texto ao campo. */
@@ -122,12 +213,14 @@ class NomaApp : Application() {
     fun takeFailedText() = failedText.also { failedText = null }
 
     fun stopAnswer() {
+        stopped = true
         if (phase == Phase.ANSWERING) NativeEngine.setStop(handle, true)
     }
 
     fun newChat() {
-        if (phase == Phase.ANSWERING) return
+        if (busy) return
         messages.clear()
+        if (::workshop.isInitialized) refreshSystem()
         save()
         onChange?.invoke()
     }
@@ -159,7 +252,9 @@ class NomaApp : Application() {
     }
 
     private companion object {
-        const val CONTEXT_SIZE = 2048
-        const val MAX_ANSWER = 512
+        const val CONTEXT_SIZE = 4096
+        const val MAX_ANSWER = 900
+        const val MAX_THINK = 600
+        const val FIXES = 2
     }
 }

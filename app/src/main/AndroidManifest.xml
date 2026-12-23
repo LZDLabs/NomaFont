@@ -22,5 +22,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Onde os programas do Noma rodam: sem permissões, sem internet e sem acesso aos arquivos do app. -->
+        <service
+            android:name=".SandboxService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":oficina" />
     </application>
 </manifest>

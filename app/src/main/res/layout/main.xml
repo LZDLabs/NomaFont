@@ -51,10 +51,23 @@
                 android:layout_marginTop="16dp"
                 android:max="100" />
             <Button
-                android:id="@+id/genius"
+                android:id="@+id/coder"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
+                android:background="@drawable/option"
+                android:gravity="start|center_vertical"
+                android:lineSpacingMultiplier="1.2"
+                android:padding="16dp"
+                android:stateListAnimator="@null"
+                android:textAllCaps="false"
+                android:textColor="@color/text"
+                android:textSize="15sp" />
+            <Button
+                android:id="@+id/genius"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/option"
                 android:gravity="start|center_vertical"
                 android:lineSpacingMultiplier="1.2"
@@ -142,6 +155,16 @@
                 android:textColor="@color/text"
                 android:textSize="22sp" />
         </FrameLayout>
+        <TextView
+            android:id="@+id/activity"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:paddingHorizontal="20dp"
+            android:paddingTop="6dp"
+            android:textColor="@color/accent"
+            android:textSize="14sp"
+            android:visibility="gone" />
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -173,13 +196,27 @@
                 android:contentDescription="@string/send"
                 android:src="@drawable/ic_send" />
         </LinearLayout>
-        <TextView
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:paddingVertical="8dp"
-            android:text="@string/disclaimer"
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="12dp">
+            <CheckBox
+                android:id="@+id/think"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:text="@string/think"
+                android:textColor="@color/text"
+                android:textSize="14sp" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:gravity="end"
+                android:text="@string/disclaimer"
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

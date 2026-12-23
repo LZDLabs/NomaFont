@@ -2,14 +2,39 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:descendantFocusability="blocksDescendants"
     android:paddingVertical="5dp">
-    <TextView
-        android:id="@+id/text"
+    <LinearLayout
+        android:id="@+id/bubble"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:lineSpacingMultiplier="1.15"
+        android:orientation="vertical"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="11dp"
-        android:textColor="@color/text"
-        android:textSize="16sp" />
+        android:paddingVertical="11dp">
+        <TextView
+            android:id="@+id/thought"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingBottom="6dp"
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+        <TextView
+            android:id="@+id/text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:lineSpacingMultiplier="1.15"
+            android:textColor="@color/text"
+            android:textSize="16sp" />
+        <Button
+            android:id="@+id/install"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/primary"
+            android:paddingHorizontal="16dp"
+            android:stateListAnimator="@null"
+            android:textAllCaps="false"
+            android:textColor="@color/on_accent"
+            android:textSize="15sp" />
+    </LinearLayout>
 </FrameLayout>

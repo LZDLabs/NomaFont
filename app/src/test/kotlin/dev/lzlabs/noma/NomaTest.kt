@@ -7,14 +7,14 @@ import java.io.File
 
 class NomaTest {
     private val conversa = listOf(
-        ChatMessage(true, "Oi \"Noma\" 😀\nlinha 2"),
-        ChatMessage(false, "Olá!"),
+        ChatMessage(ChatMessage.From.USER, "Oi \"Noma\" 😀\nlinha 2"),
+        ChatMessage(ChatMessage.From.NOMA, "Olá!"),
     )
 
     @Test
     fun conversaSobreviveAoArquivo() {
         val file = File.createTempFile("conversa", ".json")
-        Chat.save(file, conversa + ChatMessage(false, ""))
+        Chat.save(file, conversa + ChatMessage(ChatMessage.From.NOMA, ""))
         assertEquals(conversa.map { it.fromUser to it.text }, Chat.load(file).map { it.fromUser to it.text })
         file.writeText("{quebrado")
         assertTrue(Chat.load(file).isEmpty())
@@ -24,7 +24,7 @@ class NomaTest {
 
     @Test
     fun promptComecaPeloSistemaEPulaVazias() {
-        val parts = Chat.toParts("instrução", conversa + ChatMessage(false, "")).map { it.decodeToString() }
+        val parts = Chat.toParts("instrução", conversa + ChatMessage(ChatMessage.From.NOMA, "")).map { it.decodeToString() }
         assertEquals(
             listOf("system", "instrução", "user", conversa[0].text, "assistant", "Olá!"),
             parts,
@@ -34,7 +34,7 @@ class NomaTest {
     @Test
     fun recomendaPelaMemoria() {
         assertEquals(Model.SMART, Model.recommended(3_800_000_000))
-        assertEquals(Model.GENIUS, Model.recommended(7_400_000_000))
+        assertEquals(Model.CODER, Model.recommended(7_400_000_000))
         assertEquals("1,3 GB", Model.SMART.sizeLabel)
     }
 
@@ -43,5 +43,40 @@ class NomaTest {
         val file = File.createTempFile("sha", ".bin").apply { writeText("abc") }
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", ModelStore.sha256(file))
         file.delete()
+    }
+
+    @Test
+    fun abreConversaDaVersaoAntiga() {
+        val old = Chat.decode("""[{"user":true,"text":"oi"},{"user":false,"text":"olá"}]""")
+        assertEquals(listOf(ChatMessage.From.USER, ChatMessage.From.NOMA), old.map { it.from })
+    }
+
+    @Test
+    fun achaOPrograma() {
+        val answer = "Claro!\n```python\nprint(1)\n```\nPronto."
+        assertEquals("print(1)", Chat.code(answer)!!.source)
+        assertEquals("c", Chat.code("```c\nint main(){}\n```")!!.language)
+        assertEquals(null, Chat.code("```python\nprint(1)")) // cortado
+        assertEquals(null, Chat.code("```json\n{}\n```"))
+        assertEquals(false, "arquivo" in Chat.code("```c\n# arquivo: a.c\nint main(){}\n```")!!.source)
+    }
+
+    @Test
+    fun leOResultado() {
+        val r = Sandbox.parse("""{"code":1,"error":"x","missing":"numpy","files":{"a.txt":""}}""".replace("\"files\":{\"a.txt\":\"\"}", "\"files\":{}"), "saida")
+        assertEquals(false, r.ok)
+        assertEquals("numpy", r.missing)
+        assertEquals("saida\nx\nGuardado: b.py", Chat.resultText(r, listOf("b.py")))
+        assertEquals(false, Sandbox.parse("", "").ok)
+    }
+
+    @Test
+    fun escolhePacotePuro() {
+        fun json(file: String) = org.json.JSONObject(
+            """{"info":{"name":"a","version":"1","summary":"s","requires_dist":["idna>=2","x; extra == 'dev'","tomli; python_version < '3.11'","colorama; platform_system == 'Windows'","y; python_version >= '3.9'"]},
+            "urls":[{"filename":"$file","url":"https://f/$file","size":5,"digests":{"sha256":"ab"}}]}""",
+        )
+        assertEquals(listOf("idna", "y"), Workshop.choose(json("a-1-py3-none-any.whl"))!!.needs)
+        assertEquals(null, Workshop.choose(json("a-1-cp313-cp313-manylinux_x86_64.whl")))
     }
 }

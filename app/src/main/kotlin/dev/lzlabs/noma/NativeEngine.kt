@@ -3,7 +3,8 @@ package dev.lzlabs.noma
 /** Ponte para o motor em C++ (engine.cpp). Os textos passam como bytes UTF-8. */
 object NativeEngine {
     fun interface Sink {
-        fun onText(utf8: ByteArray)
+        /** Devolver false encerra a resposta. */
+        fun onText(utf8: ByteArray, thinking: Boolean): Boolean
     }
 
     init {
@@ -15,5 +16,5 @@ object NativeEngine {
     external fun prime(handle: Long, system: ByteArray)
     external fun free(handle: Long)
     external fun setStop(handle: Long, stop: Boolean)
-    external fun generate(handle: Long, parts: Array<ByteArray>, maxNew: Int, sink: Sink): Boolean
+    external fun generate(handle: Long, parts: Array<ByteArray>, maxNew: Int, think: Int, sink: Sink): Boolean
 }
