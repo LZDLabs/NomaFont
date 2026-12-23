@@ -6,7 +6,10 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
@@ -46,6 +49,7 @@ class MainActivity : Activity() {
     private lateinit var empty: View
     private lateinit var list: ListView
     private lateinit var activity: TextView
+    private lateinit var brain: TextView
     private lateinit var input: EditText
     private lateinit var send: ImageButton
     private lateinit var status: TextView
@@ -72,6 +76,7 @@ class MainActivity : Activity() {
         chat = findViewById(R.id.chat)
         empty = findViewById(R.id.empty)
         activity = findViewById(R.id.activity)
+        brain = findViewById(R.id.brain)
         list = findViewById(R.id.list)
         input = findViewById(R.id.input)
         send = findViewById(R.id.send)
@@ -119,6 +124,10 @@ class MainActivity : Activity() {
         think.isChecked = app.think
         think.setOnCheckedChangeListener { _, checked -> app.think = checked }
         findViewById<View>(R.id.menu).setOnClickListener(::showMenu)
+        findViewById<View>(R.id.new_chat).setOnClickListener { newChat() }
+        for (id in listOf(R.id.try1, R.id.try2, R.id.try3, R.id.try4)) {
+            findViewById<Button>(id).setOnClickListener { app.send((it as Button).text.toString().substringAfter(" ")) }
+        }
     }
 
     override fun onStart() {
@@ -126,6 +135,7 @@ class MainActivity : Activity() {
         app.onChange = ::render
         ui.post(poll)
         render()
+        offerAppFix()
     }
 
     override fun onStop() {
@@ -144,8 +154,9 @@ class MainActivity : Activity() {
 
     private fun renderChat(phase: NomaApp.Phase) {
         val answering = phase != NomaApp.Phase.READY
-        activity.visibility = if (phase == NomaApp.Phase.RUNNING || phase == NomaApp.Phase.INSTALLING) View.VISIBLE else View.GONE
-        activity.setText(if (phase == NomaApp.Phase.INSTALLING) R.string.working else R.string.running)
+        activity.visibility = if (phase == NomaApp.Phase.INSTALLING) View.VISIBLE else View.GONE
+        activity.text = app.live
+        brain.text = if (app.cloud) getString(R.string.cloud_name) else getString(R.string.local_name, app.store.selected.title)
         send.setImageResource(if (answering) R.drawable.ic_stop else R.drawable.ic_send)
         send.contentDescription = getString(if (answering) R.string.stop else R.string.send)
         if (answering) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -221,20 +232,43 @@ class MainActivity : Activity() {
         render()
     }
 
+    private fun newChat() {
+        if (app.busy) return toast(R.string.wait_answer)
+        if (app.messages.isEmpty()) return
+        AlertDialog.Builder(this).setMessage(R.string.new_chat_confirm)
+            .setPositiveButton(R.string.erase) { _, _ -> app.newChat() }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    private fun openApp(slug: String) = startActivity(AppActivity.intent(this, slug))
+
+    private fun pinApp(slug: String) {
+        val source = app.workshop.app(slug) ?: return
+        val shortcuts = getSystemService(ShortcutManager::class.java)
+        val shortcut = ShortcutInfo.Builder(this, "app-$slug").setShortLabel(AppKit.title(source))
+            .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher)).setIntent(AppActivity.intent(this, slug)).build()
+        if (!shortcuts.isRequestPinShortcutSupported || !shortcuts.requestPinShortcut(shortcut, null)) toast(R.string.pin_failed)
+    }
+
+    /** Ao voltar de um app que deu erro, oferece a correção. */
+    private fun offerAppFix() {
+        val (slug, errors) = app.appErrors.entries.firstOrNull() ?: return
+        app.appErrors.remove(slug)
+        // Só o app mais novo da conversa pode ser corrigido por mensagem.
+        val newest = app.messages.lastOrNull { it.from == ChatMessage.From.NOMA && Chat.code(it.text)?.language == "html" } ?: return
+        if (app.phase != NomaApp.Phase.READY || AppKit.slug(AppKit.title(Chat.code(newest.text)!!.source)) != slug) return
+        AlertDialog.Builder(this).setMessage(getString(R.string.app_error, errors.take(3).joinToString("\n")))
+            .setPositiveButton(R.string.ask_fix) { _, _ -> app.fixApp(errors.take(3)) }
+            .setNegativeButton(R.string.close, null).show()
+    }
+
     private fun showMenu(anchor: View) {
         PopupMenu(this, anchor).apply {
-            menu.add(0, 1, 0, R.string.new_chat)
             menu.add(0, 4, 1, R.string.workshop)
             menu.add(0, 2, 2, R.string.change_model)
             menu.add(0, 3, 3, R.string.about)
             setOnMenuItemClickListener {
                 when (it.itemId) {
-                    1 -> if (app.busy) toast(R.string.wait_answer)
-                    else if (app.messages.isNotEmpty()) {
-                        AlertDialog.Builder(this@MainActivity).setMessage(R.string.new_chat_confirm)
-                            .setPositiveButton(R.string.erase) { _, _ -> app.newChat() }
-                            .setNegativeButton(R.string.cancel, null).show()
-                    }
                     4 -> showWorkshop()
                     2 -> if (app.busy) toast(R.string.wait_answer) else app.changeModel()
                     3 -> AlertDialog.Builder(this@MainActivity).setTitle(R.string.app_name)
@@ -274,6 +308,8 @@ class MainActivity : Activity() {
                 out.append(Chat.display(part).trim('\n'))
                 return@forEachIndexed
             }
+            // App: em vez do código, aparece o botão de abrir.
+            if (part.startsWith("html")) return@forEachIndexed
             val code = if ('\n' in part) part.substringAfter('\n').trimEnd() else ""
             if (out.isNotEmpty()) out.append("\n\n")
             val start = out.length
@@ -297,9 +333,9 @@ class MainActivity : Activity() {
         val actions = buildList<Pair<Int, () -> Unit>> {
             add(R.string.copy_code to { copy(code.source) })
             add(R.string.copy_all to { copy(Chat.display(message.text)) })
-            add(R.string.run_again to { app.runAgain(code) })
+            if (code.language != "html") add(R.string.run_again to { app.runAgain(code) })
             add(R.string.save_code to {
-                export(code.source.toByteArray(), if (code.language == "c") "programa.c" else "programa.py")
+                export((if (code.language == "html") AppKit.build(code.source, assets) else code.source).toByteArray(), when (code.language) { "c" -> "programa.c"; "html" -> "app.html"; else -> "programa.py" })
             })
             if (code.language == "c") add(R.string.save_binary to {
                 app.background({ app.workshop.buildBinary(code.source).readBytes() }) { result ->
@@ -376,7 +412,10 @@ class MainActivity : Activity() {
         val builder = AlertDialog.Builder(this).setTitle(name)
             .setNegativeButton(R.string.erase) { _, _ -> app.workshop.delete(name) }
             .setPositiveButton(R.string.close, null)
-        if (data != null) builder.setMessage(data.decodeToString().take(4000))
+        if (name.startsWith("apps/") && name.endsWith(".html")) {
+            val slug = name.removePrefix("apps/").removeSuffix(".html")
+            builder.setPositiveButton(R.string.open) { _, _ -> openApp(slug) }.setNeutralButton(R.string.pin) { _, _ -> pinApp(slug) }
+        } else if (data != null) builder.setMessage(data.decodeToString().take(4000))
             .setNeutralButton(R.string.save_code) { _, _ -> export(data, name.substringAfterLast('/')) }
         builder.show()
     }
@@ -393,25 +432,46 @@ class MainActivity : Activity() {
             val thought = row.findViewById<TextView>(R.id.thought)
             val install = row.findViewById<Button>(R.id.install)
             val result = message.from == ChatMessage.From.RESULT
-            val live = position == count - 1 && app.phase == NomaApp.Phase.ANSWERING
+            val live = position == app.messages.indexOfLast { it.from == ChatMessage.From.NOMA } &&
+                (app.phase == NomaApp.Phase.ANSWERING || app.phase == NomaApp.Phase.RUNNING)
 
             text.text = if (result) message.text else styled(message.text)
-            text.visibility = if (message.text.isEmpty() && message.thinking.isNotEmpty()) View.GONE else View.VISIBLE
-            if (message.text.isEmpty()) text.setText(R.string.thinking)
+            text.visibility = if (text.text.isEmpty()) View.GONE else View.VISIBLE
             text.typeface = if (result) Typeface.MONOSPACE else Typeface.DEFAULT
             text.textSize = if (result) 13f else 16f
 
-            // Enquanto pensa, mostra o fim do raciocínio; depois, só a linha para abrir.
-            thought.visibility = if (message.thinking.isEmpty()) View.GONE else View.VISIBLE
+            // Tocar em "Pensando…" abre o raciocínio, inclusive enquanto ele acontece.
+            val open = message === openThought
             val thinkingNow = live && message.text.isEmpty()
-            thought.text = when {
-                thinkingNow -> getString(R.string.thinking) + "\n" + message.thinking.trim().takeLast(220)
-                message === openThought -> getString(R.string.thought_open) + "\n" + message.thinking.trim()
-                else -> getString(R.string.thought_closed)
-            }
+            thought.visibility = if (message.thinking.isEmpty() && !thinkingNow) View.GONE else View.VISIBLE
+            thought.text = getString(
+                when {
+                    thinkingNow -> if (open) R.string.thinking_open else R.string.thinking_closed
+                    else -> if (open) R.string.thought_open else R.string.thought_closed
+                },
+            ) + if (open && message.thinking.isNotEmpty()) "\n" + Chat.display(message.thinking.trim()) else ""
             thought.setOnClickListener {
                 openThought = if (openThought === message) null else message
                 notifyDataSetChanged()
+            }
+
+            val steps = row.findViewById<TextView>(R.id.steps)
+            val done = message.steps.lines().filter { it.isNotEmpty() }.map { "✓  $it" }
+            steps.text = (done + listOfNotNull(app.live?.takeIf { live && !(thinkingNow && it == getString(R.string.thinking)) }?.let { "●  $it" })).joinToString("\n")
+            steps.visibility = if (steps.text.isEmpty()) View.GONE else View.VISIBLE
+
+            val made = if (message.from == ChatMessage.From.NOMA && !live) Chat.code(message.text)?.takeIf { it.language == "html" } else null
+            row.findViewById<View>(R.id.app_buttons).visibility = if (made != null) View.VISIBLE else View.GONE
+            if (made != null) {
+                val name = AppKit.title(made.source)
+                // Abre a versão desta mensagem, mesmo que uma mais nova já tenha sido guardada.
+                row.findViewById<Button>(R.id.open).run {
+                    this.text = getString(R.string.open_app, name)
+                    isSingleLine = true
+                    maxWidth = parent.width * 85 / 100
+                    setOnClickListener { openApp(app.workshop.saveApp(made.source)) }
+                }
+                row.findViewById<View>(R.id.pin).setOnClickListener { pinApp(app.workshop.saveApp(made.source)) }
             }
 
             install.visibility = if (message.missing.isNotEmpty() && position == count - 1) View.VISIBLE else View.GONE
@@ -426,8 +486,12 @@ class MainActivity : Activity() {
                     else -> R.drawable.bubble_error
                 },
             )
-            val width = (parent.width * if (message.fromUser) 0.84 else 0.95).toInt()
+            val width = (parent.width * if (message.fromUser) 0.82 else 0.89).toInt()
             text.maxWidth = width
+            steps.maxWidth = width
+            val (side, top) = if (message.from == ChatMessage.From.NOMA) 0 to 0 else 16 to 11
+            val dp = resources.displayMetrics.density
+            bubble.setPadding((side * dp).toInt(), (top * dp).toInt(), (side * dp).toInt(), (top * dp).toInt())
             thought.maxWidth = width
             bubble.layoutParams = (bubble.layoutParams as FrameLayout.LayoutParams)
                 .apply { gravity = if (message.fromUser) Gravity.END else Gravity.START }

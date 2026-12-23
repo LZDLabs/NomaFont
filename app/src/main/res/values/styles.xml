@@ -1,20 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#10131A</color>
-    <color name="surface">#1C212C</color>
-    <color name="line">#343C4D</color>
-    <color name="accent">#F2B84B</color>
-    <color name="on_accent">#241A05</color>
-    <color name="user">#2D4A6B</color>
-    <color name="text">#EEF1F6</color>
-    <color name="code">#BFD6C4</color>
-    <color name="muted">#A3ACBD</color>
+    <color name="bg">#0A0710</color>
+    <color name="surface">#171025</color>
+    <color name="surface2">#241938</color>
+    <color name="line">#33264F</color>
+    <color name="accent">#A66BFF</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="user">#6A25DB</color>
+    <color name="text">#F4EFFD</color>
+    <color name="code">#D5C2FF</color>
+    <color name="muted">#A99CC4</color>
 
     <style name="Noma" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowBackground">@drawable/bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:alertDialogTheme">@style/NomaDialog</item>
+        <item name="android:popupMenuStyle">@style/NomaMenu</item>
+    </style>
+
+    <style name="NomaDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorBackgroundFloating">@color/surface</item>
+        <item name="android:colorBackground">@color/surface</item>
+    </style>
+    <style name="NomaMenu" parent="android:Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/bubble_ok</item>
+    </style>
+    <style name="ActionButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_marginTop">10dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:background">@drawable/secondary</item>
+    </style>
+    <style name="Suggestion" parent="ActionButton">
+        <item name="android:layout_marginEnd">0dp</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">56dp</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:background">@drawable/option</item>
     </style>
 </resources>

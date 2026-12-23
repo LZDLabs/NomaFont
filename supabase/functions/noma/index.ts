@@ -1,16 +1,19 @@
 // Ponte entre o app e a Groq: guarda a chave (GROQ_API_KEY) fora do APK e limita o que pode ser pedido.
 // Entrada: {messages: [{role, content}], think: boolean}. Saída: uma linha JSON por pedaço,
 // {"r": raciocínio}, {"t": texto}, {"end": motivo} no fim ou {"error": mensagem}.
+// Num erro 429, "wait" diz em quantos segundos a cota volta.
 
 // Cada modelo tem sua própria cota grátis; o segundo entra quando a do primeiro acaba.
 const MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
-const MAX_CHARS = 14_000;
+const MAX_CHARS = 16_000;
+// Cota grátis por minuto, somando o que entra e o que pode sair.
+const TOKENS_PER_MINUTE = 7_800;
 const ROLES = new Set(["system", "user", "assistant"]);
 
 type Message = { role: string; content: string };
 
-function fail(status: number, error: string) {
-  return new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
+function fail(status: number, error: string, wait?: number) {
+  return new Response(JSON.stringify({ error, wait }), { status, headers: { "Content-Type": "application/json" } });
 }
 
 function valid(messages: unknown): messages is Message[] {
@@ -49,6 +52,9 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => null);
   if (!valid(body?.messages)) return fail(400, "Pedido inválido ou grande demais.");
   const messages = body.messages.map(({ role, content }: Message) => ({ role, content }));
+  const input = messages.reduce((n: number, m: Message) => n + m.content.length, 0) / 3.4;
+  const room = Math.min(6_000, Math.floor(TOKENS_PER_MINUTE - input));
+  let wait = Infinity;
 
   for (const model of MODELS) {
     const answer = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -60,9 +66,9 @@ Deno.serve(async (req) => {
         messages,
         stream: true,
         temperature: 0.6,
-        max_completion_tokens: 2500, // conta no limite de tokens por minuto
-        reasoning_effort: body.think ? "high" : "low",
-        include_reasoning: body.think === true,
+        max_completion_tokens: room,
+        reasoning_effort: body.think ? "medium" : "low",
+        include_reasoning: true,
       }),
     }).catch(() => null);
     if (answer?.ok && answer.body) {
@@ -70,7 +76,9 @@ Deno.serve(async (req) => {
     }
     const detail = await answer?.text();
     console.error(model, answer?.status, detail?.slice(0, 500));
+    if (answer?.status === 429) wait = Math.min(wait, Number(answer.headers.get("retry-after")) || 60);
     if (answer?.status === 401) return fail(502, "A chave da Groq não foi aceita.");
   }
-  return fail(429, "A cota grátis da nuvem acabou por agora. Tente mais tarde.");
+  if (wait === Infinity) return fail(502, "A nuvem não respondeu. Tente de novo.");
+  return fail(429, "A cota grátis da nuvem acabou por agora. Tente mais tarde.", Math.ceil(wait));
 });

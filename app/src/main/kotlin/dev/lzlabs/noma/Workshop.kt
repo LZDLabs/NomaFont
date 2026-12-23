@@ -34,6 +34,13 @@ class Workshop(root: File, private val cacheDir: File, private val assets: Asset
         runCatching { target.writeBytes(data); name }.getOrNull()
     }
 
+    fun app(slug: String): String? = File(filesDir, "apps/$slug.html").takeIf { it.isFile }?.readText()
+    fun saveApp(source: String): String {
+        val slug = AppKit.slug(AppKit.title(source))
+        save(mapOf("apps/$slug.html" to source.toByteArray()))
+        return slug
+    }
+
     fun delete(name: String) {
         File(filesDir, name).delete()
         File(packagesDir, name).delete()

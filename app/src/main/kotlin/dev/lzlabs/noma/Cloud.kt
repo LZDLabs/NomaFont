@@ -8,12 +8,13 @@ import java.net.URL
 
 /** Fala com a ponte no Supabase (supabase/functions/noma), que repassa a conversa para a Groq. */
 class Cloud(private val url: String = URL_NOMA) {
-    class CloudError(message: String) : Exception(message)
+    /** [wait]: em quantos segundos a cota volta, quando esse é o problema. */
+    class CloudError(message: String, val wait: Int = 0) : Exception(message)
 
     @Volatile private var connection: HttpURLConnection? = null
 
-    /** Bloqueia até a resposta acabar. [onText] devolve false para encerrar antes. */
-    fun generate(parts: Array<ByteArray>, think: Boolean, onText: (text: String, thinking: Boolean) -> Boolean) {
+    /** Bloqueia até a resposta acabar. [onText] devolve false para encerrar antes. Devolve false se o limite cortou o texto. */
+    fun generate(parts: Array<ByteArray>, think: Boolean, onText: (text: String, thinking: Boolean) -> Boolean): Boolean {
         val body = JSONObject().put("think", think).put("messages", JSONArray(trim(parts.map { it.decodeToString() })
             .map { (role, content) -> JSONObject().put("role", role).put("content", content) }))
         val open = URL(url).openConnection() as HttpURLConnection
@@ -28,20 +29,21 @@ class Cloud(private val url: String = URL_NOMA) {
             open.outputStream.use { it.write(body.toString().toByteArray()) }
             if (open.responseCode != 200) {
                 val text = open.errorStream?.use { it.readBytes().decodeToString() }.orEmpty()
-                val reason = runCatching { JSONObject(text).getString("error") }.getOrNull()
-                throw CloudError(reason ?: "A nuvem respondeu com erro ${open.responseCode}.")
+                val json = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+                throw CloudError(json.optString("error").ifEmpty { "A nuvem respondeu com erro ${open.responseCode}." }, json.optInt("wait"))
             }
-            var ended = false
+            var end = ""
             open.inputStream.bufferedReader().use { reader ->
                 while (true) {
                     val line = JSONObject(reader.readLine() ?: break)
                     if (line.has("error")) throw CloudError(line.getString("error"))
-                    if (line.has("end")) ended = true
-                    if (line.has("r") && !onText(line.getString("r"), true)) return
-                    if (line.has("t") && !onText(line.getString("t"), false)) return
+                    end = line.optString("end", end)
+                    if (line.has("r") && !onText(line.getString("r"), true)) return true
+                    if (line.has("t") && !onText(line.getString("t"), false)) return true
                 }
             }
-            if (!ended) throw CloudError("A conexão caiu no meio da resposta.")
+            if (end.isEmpty()) throw CloudError("A conexão caiu no meio da resposta.")
+            return end != "length"
         } catch (e: IOException) {
             throw CloudError("Sem conexão com a nuvem. Confira a internet.")
         } finally {
@@ -59,8 +61,8 @@ class Cloud(private val url: String = URL_NOMA) {
         const val URL_NOMA = "https://egoktalkrnlhfrglkzcx.supabase.co/functions/v1/noma"
         // Chave pública (anon) do projeto: pode ficar no app. A chave da Groq fica só no Supabase.
         private const val PUBLIC_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVnb2t0YWxrcm5saGZyZ2xremN4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwNDQ2MzMsImV4cCI6MjExMzYyMDYzM30.j1JI7Qpnri_1Vhmz73daLNKmhFNJBTMiD9AiqTEp99s"
-        /** Abaixo dos limites da ponte (14 mil letras e 60 mensagens). */
-        const val MAX_CHARS = 12_000
+        /** Abaixo dos limites da ponte (16 mil letras e 60 mensagens). */
+        const val MAX_CHARS = 15_000
         const val MAX_MESSAGES = 40
 
         /** Mantém as instruções e as mensagens mais novas que cabem; a última vai sempre. */

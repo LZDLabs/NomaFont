@@ -124,6 +124,38 @@ class NomaTest {
         } finally {
             server.close()
         }
-        assertEquals("!Sem conexão com a nuvem. Confira a internet.", ask(200, ""))
+        val closed = java.net.ServerSocket(0).use { it.localPort }
+        val offline = runCatching { Cloud("http://127.0.0.1:$closed/").generate(parts, false) { _, _ -> true } }.exceptionOrNull()
+        assertEquals("Sem conexão com a nuvem. Confira a internet.", offline?.message)
+    }
+
+    @Test
+    fun marcaOAppSemMarcacao() {
+        val page = "<!DOCTYPE html><html></html>"
+        assertEquals("Oi\n```html\n$page\n```", Chat.fence("Oi\n$page", true))
+        assertEquals("```html\n$page", Chat.fence(page, false))
+        assertEquals("```html\n$page\n```", Chat.fence("```html\n$page", true))
+        assertEquals("```html\n$page\n```", Chat.fence("```html\n$page\n```", true))
+        assertEquals("```\n$page\n```", Chat.fence("```\n$page\n```", true))
+        assertEquals("Oi", Chat.fence("Oi", true))
+    }
+
+    @Test
+    fun montaOApp() {
+        val source = "<!DOCTYPE html><html><head><title>Minhas Missões!</title><style>body{a}</style></head><body></body></html>"
+        assertEquals("minhas-missoes", AppKit.slug(AppKit.title(source)))
+        assertEquals("app-2048", AppKit.slug("2048"))
+        assertEquals(
+            "<!DOCTYPE html><html><head><title>Minhas Missões!</title><style>@layer app{body{a}}</style><style>K</style><script>\$1</script></head><body></body></html>",
+            AppKit.build(source, "K", "\$1"),
+        )
+        val answer = "Pronto!\n```html\n$source\n```"
+        assertEquals("html", Chat.code(answer)!!.language)
+        fun user(t: String) = ChatMessage(ChatMessage.From.USER, t)
+        assertEquals(true, Chat.wantsApp(listOf(user("Faz um jogo da velha"))))
+        assertEquals(false, Chat.wantsApp(listOf(user("Aplica 10% em 50"))))
+        val parts = Chat.toParts("s", listOf(ChatMessage(ChatMessage.From.NOMA, answer), user("outro"), ChatMessage(ChatMessage.From.NOMA, answer)))
+        assertEquals("Pronto!\n(código de um app anterior)", parts[3].decodeToString())
+        assertEquals(answer, parts[7].decodeToString())
     }
 }

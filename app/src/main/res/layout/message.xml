@@ -2,39 +2,56 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:descendantFocusability="blocksDescendants"
-    android:paddingVertical="5dp">
+    android:paddingVertical="8dp">
     <LinearLayout
         android:id="@+id/bubble"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="11dp">
+        android:orientation="vertical">
         <TextView
             android:id="@+id/thought"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingBottom="6dp"
+            android:lineSpacingMultiplier="1.15"
+            android:minHeight="44dp"
+            android:gravity="center_vertical"
             android:textColor="@color/muted"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
         <TextView
             android:id="@+id/text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:lineSpacingMultiplier="1.15"
+            android:lineSpacingMultiplier="1.2"
             android:textColor="@color/text"
             android:textSize="16sp" />
+        <LinearLayout
+            android:id="@+id/app_buttons"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <Button
+                android:id="@+id/open"
+                style="@style/ActionButton"
+                android:background="@drawable/primary"
+                android:textColor="@color/on_accent" />
+            <Button
+                android:id="@+id/pin"
+                style="@style/ActionButton"
+                android:text="@string/pin" />
+        </LinearLayout>
         <Button
             android:id="@+id/install"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginTop="10dp"
+            style="@style/ActionButton"
             android:background="@drawable/primary"
-            android:paddingHorizontal="16dp"
-            android:stateListAnimator="@null"
-            android:textAllCaps="false"
-            android:textColor="@color/on_accent"
-            android:textSize="15sp" />
+            android:textColor="@color/on_accent" />
+        <TextView
+            android:id="@+id/steps"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:accessibilityLiveRegion="polite"
+            android:lineSpacingMultiplier="1.3"
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
     </LinearLayout>
 </FrameLayout>

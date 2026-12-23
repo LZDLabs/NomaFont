@@ -5,7 +5,7 @@ Assistente de IA para Android. A pessoa escolhe onde ele pensa:
 - **Nuvem:** rápido e sem download. As mensagens passam pelo Supabase e pela Groq, dentro da cota grátis da conta.
 - **No celular:** baixa o modelo uma vez e funciona sem internet; nada sai do aparelho.
 
-Ele também escreve programas em Python e C, executa no próprio celular, mostra o resultado e tenta corrigir quando falha.
+Ele também escreve programas em Python e C, executa no próprio celular, mostra o resultado e tenta corrigir quando falha. Pela nuvem, também cria apps e jogos em HTML que abrem em tela cheia e podem ir para a tela inicial.
 
 ## Como funciona
 
@@ -19,9 +19,12 @@ Ele também escreve programas em Python e C, executa no próprio celular, mostra
 | Motor da IA no celular | `app/src/main/cpp/`, sobre o llama.cpp |
 | Conversa com a nuvem | `Cloud.kt` e `supabase/functions/noma/` |
 | Onde os programas rodam | `Sandbox.kt`, `cpp/box/` e `assets/boot.py` |
+| Apps criados pelo Noma | `AppKit.kt`, `AppActivity.kt`, `assets/kit.css`, `assets/kit.js` e `assets/apps.txt` |
 | Ferramentas salvas e pacotes do PyPI | `Workshop.kt` |
 
 Os programas rodam num processo isolado do Android: sem internet, sem acesso aos arquivos do app e com limite de 20 segundos. Só dá para instalar pacotes escritos inteiramente em Python (o numpy, por exemplo, não serve).
+
+Os apps em HTML abrem num WebView sem internet. O visual vem do kit (`kit.css` e `kit.js`), que entra em todo app. Antes de entregar, o Noma abre o app escondido e, se houver erro de JavaScript, refaz.
 
 ## Nuvem
 

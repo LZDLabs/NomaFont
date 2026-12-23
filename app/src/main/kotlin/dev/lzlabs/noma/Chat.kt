@@ -8,6 +8,8 @@ class ChatMessage(
     val from: From,
     var text: String,
     var thinking: String = "",
+    /** O que o Noma fez nesta resposta, uma atividade por linha. */
+    var steps: String = "",
     /** Só para RESULT: se o programa funcionou e qual módulo faltou. */
     val ok: Boolean = true,
     val missing: String = "",
@@ -21,6 +23,11 @@ class Code(val language: String, val source: String)
 
 object Chat {
     const val WHERE_LOCAL = "Você funciona dentro do celular da pessoa, sem internet."
+    /** Vai no fim das instruções da nuvem: sem isto o modelo raciocina em inglês, e a pessoa pode abrir o pensamento. */
+    const val THINK_IN_PORTUGUESE = "\n\n# Idioma do raciocínio\nEscreva todo o raciocínio (canal analysis) em português do Brasil, nunca em inglês. Comece o raciocínio com \"A pessoa quer\"."
+
+    const val THINK_REMINDER = "\n\n(Raciocine em português do Brasil.)"
+
     const val WHERE_CLOUD = "Você conversa por um aplicativo de celular e não consegue pesquisar na internet."
 
     const val SYSTEM_PROMPT = """Você é o Noma, um assistente de inteligência artificial criado pela LZD Labs. Você conversa em português do Brasil, com jeito natural e amigável, como um amigo esperto.
@@ -38,12 +45,33 @@ Você também sabe programar. Quando a pessoa pedir um programa, uma conta difí
 - Contas com datas, números grandes ou listas: sempre faça com um programa.
 - Em conversa normal, não escreva código."""
 
-    private val BLOCK = Regex("""```(python|py|c)[ \t]*\n(.*?)\n?[ \t]*```""", RegexOption.DOT_MATCHES_ALL)
+    private val BLOCK = Regex("""```(python|py|c|html)[ \t]*\n(.*?)\n?[ \t]*```""", RegexOption.DOT_MATCHES_ALL)
+    const val HTML = "```html"
+    private val HTML_BLOCK = Regex("""```html.*?(```|$)""", RegexOption.DOT_MATCHES_ALL)
+    private val APP_WORDS = Regex("""(?iu)\b(apps?|aplicativos?|jogos?|joguinho|games?|sites?|p[áa]gina|tela|interface|widget)\b""")
+
+    /** Pedido de app ou conversa que já tem um: o modelo recebe as instruções do kit e pensa mais. */
+    fun wantsApp(messages: List<ChatMessage>): Boolean =
+        messages.any { HTML in it.text } || messages.lastOrNull { it.fromUser }?.let { APP_WORDS.containsMatchIn(it.text) } == true
+
     private val SAVE_LINE = Regex("""^\s*#\s*arquivo:.*$""", RegexOption.MULTILINE)
+
+    /** O modelo às vezes manda o app sem marcar como código, ou esquece de fechar a marcação. */
+    fun fence(text: String, finished: Boolean): String {
+        var fenced = text
+        if (HTML !in text) {
+            val start = text.indexOf("<!DOCTYPE html", ignoreCase = true)
+            if (start < 0 || "```" in text.substring(0, start)) return text
+            fenced = text.substring(0, start) + HTML + "\n" + text.substring(start)
+        }
+        val end = fenced.lastIndexOf("</html>")
+        if (!finished || end < 0 || "```" in fenced.substring(end)) return fenced
+        return fenced.substring(0, end) + "</html>\n```" + fenced.substring(end + "</html>".length)
+    }
 
     /** O programa completo de uma resposta, se houver. Bloco sem fechar não conta: veio cortado. */
     fun code(text: String): Code? = BLOCK.find(text)?.let {
-        val language = if (it.groupValues[1] == "c") "c" else "python"
+        val language = when (val name = it.groupValues[1]) { "py" -> "python"; else -> name }
         val source = it.groupValues[2]
         Code(language, if (language == "c") SAVE_LINE.replace(source, "") else source)
     }
@@ -67,17 +95,20 @@ Você também sabe programar. Quando a pessoa pedir um programa, uma conta difí
 
     /** Papel e conteúdo alternados, como o motor espera. */
     fun toParts(system: String, messages: List<ChatMessage>): Array<ByteArray> {
+        // Só o app mais novo vai inteiro: os antigos gastariam a cota à toa.
+        val newestApp = messages.lastOrNull { HTML in it.text }
         val parts = mutableListOf("system", system)
         for (m in messages) {
             if (m.text.isEmpty()) continue
             parts += if (m.from == ChatMessage.From.NOMA) "assistant" else "user"
-            parts += if (m.from == ChatMessage.From.RESULT) resultForModel(m) else m.text
+            parts += if (m.from == ChatMessage.From.RESULT) resultForModel(m) else if (m !== newestApp) HTML_BLOCK.replace(m.text, "(código de um app anterior)")
+            else m.text
         }
         return parts.map { it.toByteArray() }.toTypedArray()
     }
 
     fun encode(messages: List<ChatMessage>): String = JSONArray(messages.map {
-        JSONObject().put("from", it.from.name).put("text", it.text).put("thinking", it.thinking).put("ok", it.ok).put("missing", it.missing)
+        JSONObject().put("from", it.from.name).put("text", it.text).put("thinking", it.thinking).put("steps", it.steps).put("ok", it.ok).put("missing", it.missing)
     }).toString()
 
     fun decode(json: String): List<ChatMessage> {
@@ -87,7 +118,7 @@ Você também sabe programar. Quando a pessoa pedir um programa, uma conta difí
             // Até a versão 0.2 só existia o campo "user".
             val from = if (o.has("from")) ChatMessage.From.valueOf(o.getString("from"))
             else if (o.getBoolean("user")) ChatMessage.From.USER else ChatMessage.From.NOMA
-            ChatMessage(from, o.getString("text"), o.optString("thinking"), o.optBoolean("ok", true), o.optString("missing"))
+            ChatMessage(from, o.getString("text"), o.optString("thinking"), o.optString("steps"), o.optBoolean("ok", true), o.optString("missing"))
         }
     }
 
