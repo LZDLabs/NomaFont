@@ -39,6 +39,25 @@ class Oficina:
         (pasta / "noma.p12").write_bytes(base64.b64decode(dados))
         os.environ.update(NOMA_CHAVE=str(pasta / "noma.p12"), NOMA_CHAVE_SENHA=senha, NOMA_CHAVE_NOME="noma")
 
+FORTES = ["gemini-3.8-flash", "gemini-flash-latest", "gemini-flash-lite-latest"]
+
+def modelo_forte(chave):
+    """Devolve a função que pergunta ao Gemini, tentando o próximo modelo quando a cota de um acaba."""
+    print("::add-mask::" + chave, flush=True)
+    def perguntar(sistema, texto, foto=None):
+        partes = ([{"inlineData": {"mimeType": "image/png", "data": foto}}] if foto else []) + [{"text": texto}]
+        corpo = json.dumps({"systemInstruction": {"parts": [{"text": sistema}]}, "contents": [{"role": "user", "parts": partes}],
+            "generationConfig": {"maxOutputTokens": 60000}}).encode()
+        for n, modelo in enumerate(FORTES):
+            try:
+                return urllib.request.urlopen(urllib.request.Request(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:streamGenerateContent?alt=sse",
+                    corpo, {"x-goog-api-key": chave, "Content-Type": "application/json"}), timeout=400)
+            except urllib.error.HTTPError as e:
+                print("modelo", modelo, e.code, flush=True)
+                if n == len(FORTES) - 1: raise
+    return perguntar
+
 def ligar_android():
     """Liga o Android de teste em segundo plano, enquanto o app é escrito."""
     sdk = os.environ["ANDROID_HOME"]
@@ -71,7 +90,7 @@ def atender(noma):
             try: of.chamar(acao="passo", id=id, texto=texto)
             except OSError: pass
         noma.avisar = avisar
-        noma.forte = tem_forte and (lambda sistema, texto, foto=None: of.abrir(espera=400, acao="pensar", sistema=sistema, pedido=texto, foto=foto))
+        noma.forte = tem_forte and modelo_forte(of.chamar(acao="modelo")["chave"])
         try:
             avisar("Ligando o computador do Noma")
             tmp = pathlib.Path(tempfile.mkdtemp()); of.preparar_chave(tmp)

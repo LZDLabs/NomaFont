@@ -1,6 +1,6 @@
 // Fila de APKs. O app faz o pedido e acompanha; a máquina do GitHub pega, cria e entrega.
 // Do app (chave pública): criar {pedido, anterior?, segredoAnterior?} e ver {id, segredo}.
-// Da máquina (identidade assinada pelo GitHub, sem senha guardada): pegar, passo, enviar, fim, chave e pensar.
+// Da máquina (identidade assinada pelo GitHub, sem senha guardada): pegar, passo, enviar, fim, chave e modelo.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 
@@ -8,7 +8,6 @@ const REPO = "LZDLabs/NomaFont";
 const RAMO = "claude/jolly-turing-fu09zj";
 // A cota grátis dos modelos é da conta inteira.
 const POR_DIA = 12;
-const FORTES = ["gemini-3.8-flash", "gemini-flash-latest", "gemini-flash-lite-latest"];
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const caixa = db.storage.from("oficina");
 const github = createRemoteJWKSet(new URL("https://token.actions.githubusercontent.com/.well-known/jwks"));
@@ -39,29 +38,6 @@ async function chamarMaquina() {
   });
   if (!r.ok) console.error("github", r.status, (await r.text()).slice(0, 300));
   return r.ok;
-}
-
-// Modelo mais forte, só para a máquina: escreve projetos inteiros.
-async function pensar(sistema: string, pedido: string, foto?: string) {
-  const key = Deno.env.get("GEMINI_API_KEY")?.trim();
-  if (!key) return erro(501, "sem modelo forte");
-  let ultimo = erro(502, "o modelo forte não respondeu");
-  for (const modelo of FORTES) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:streamGenerateContent?alt=sse`, {
-      method: "POST",
-      headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sistema }] },
-        contents: [{ role: "user", parts: [...(foto ? [{ inlineData: { mimeType: "image/png", data: foto } }] : []), { text: pedido }] }],
-        generationConfig: { maxOutputTokens: 60_000 },
-      }),
-    });
-    if (r.ok) return new Response(r.body, { headers: { "Content-Type": "text/event-stream" } });
-    const detalhe = (await r.text()).slice(0, 1500);
-    console.error(modelo, r.status, detalhe);
-    ultimo = erro(r.status, detalhe);
-  }
-  return ultimo;
 }
 
 Deno.serve(async (req) => {
@@ -131,8 +107,9 @@ Deno.serve(async (req) => {
       const { data } = await caixa.download("chave.txt");
       return json({ chave: data ? await data.text() : null });
     }
-    case "pensar":
-      return await pensar(String(b.sistema), String(b.pedido), typeof b.foto === "string" ? b.foto : undefined);
+    // Escrever um app inteiro passa do tempo máximo de uma função; a máquina fala direto com o modelo.
+    case "modelo":
+      return json({ chave: Deno.env.get("GEMINI_API_KEY")?.trim() });
   }
   return erro(400, "Ação desconhecida.");
 });

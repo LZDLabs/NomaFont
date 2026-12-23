@@ -1,5 +1,5 @@
 // Ponte entre o app e a Groq: guarda a chave (GROQ_API_KEY) fora do APK e limita o que pode ser pedido.
-// Entrada: {messages: [{role, content}], think: boolean}. Saída: uma linha JSON por pedaço,
+// Entrada: {messages: [{role, content}], think: boolean, model?: um de MODELS, para a CLI da oficina}. Saída: uma linha JSON por pedaço,
 // {"r": raciocínio}, {"t": texto}, {"end": motivo} no fim ou {"error": mensagem}.
 // Num erro 429, "wait" diz em quantos segundos a cota volta.
 
@@ -56,7 +56,7 @@ Deno.serve(async (req) => {
   const room = Math.min(6_000, Math.floor(TOKENS_PER_MINUTE - input));
   let wait = Infinity;
 
-  for (const model of MODELS) {
+  for (const model of MODELS.includes(body.model) ? [body.model] : MODELS) {
     const answer = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
