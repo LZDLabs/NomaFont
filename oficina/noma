@@ -455,7 +455,11 @@ def terminar(plano, pasta):
     compilar_ate_passar(pasta, plano)
     for n in range(3):
         avisar("Gerando o APK"); compilar(pasta)
-        if not tem_android(): avisar("Sem Android aqui para testar"); break
+        if not tem_android():
+            avisar("Sem Android aqui para testar")
+            log = pathlib.Path("/tmp/android.log")
+            if log.exists(): print(log.read_text(errors="replace")[-1500:], flush=True)
+            break
         avisar("Abrindo num Android de teste")
         queda = testar(pasta)
         if not queda:

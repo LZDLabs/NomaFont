@@ -43,9 +43,12 @@ def ligar_android():
     """Liga o Android de teste em segundo plano, enquanto o app é escrito."""
     sdk = os.environ["ANDROID_HOME"]
     imagem = "system-images;android-34;default;x86_64"
-    comando = f"""yes | {sdk}/cmdline-tools/latest/bin/sdkmanager --install emulator platform-tools '{imagem}' >/dev/null 2>&1
-echo no | {sdk}/cmdline-tools/latest/bin/avdmanager create avd -f -n teste -k '{imagem}' -d pixel_6 >/dev/null 2>&1
-exec {sdk}/emulator/emulator -avd teste -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3000 >/tmp/android.log 2>&1"""
+    # Sem isto o avdmanager grava numa pasta e o emulador procura em outra.
+    os.environ["ANDROID_AVD_HOME"] = avd = os.path.expanduser("~/.android/avd"); os.makedirs(avd, exist_ok=True)
+    comando = f"""exec >/tmp/android.log 2>&1
+yes | {sdk}/cmdline-tools/latest/bin/sdkmanager --install emulator platform-tools '{imagem}' | tail -5
+echo no | {sdk}/cmdline-tools/latest/bin/avdmanager create avd -f -n teste -k '{imagem}' -d pixel_6
+exec {sdk}/emulator/emulator -avd teste -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3000"""
     subprocess.Popen(["bash", "-c", comando], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def zipar(pasta):

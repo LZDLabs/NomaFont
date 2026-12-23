@@ -49,7 +49,7 @@ private fun Garrafa(total: Int, meta: Int) {
                 val onda = Path().apply {
                     moveTo(0f, size.height)
                     for (x in 0..size.width.toInt() step 8) lineTo(x.toFloat(), topo + kotlin.math.sin(x / size.width * 7 + fase + camada * 2) * 12)
-                    lineTo(size.width, size.height); close()
+                    lineTo(size.width, topo + kotlin.math.sin(7 + fase + camada * 2) * 12); lineTo(size.width, size.height); close()
                 }
                 drawPath(onda, Brush.verticalGradient(listOf(if (camada == 0) b else a, a), topo, size.height), alpha = if (camada == 0) .4f else 1f)
             }
