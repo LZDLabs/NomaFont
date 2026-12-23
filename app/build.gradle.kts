@@ -13,8 +13,8 @@ android {
         applicationId = "dev.lzlabs.noma"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // -PabiX86 acrescenta x86_64, só para rodar no emulador.
         ndk { abiFilters += listOf("arm64-v8a") + if (project.hasProperty("abiX86")) listOf("x86_64") else emptyList() }
         // Sempre otimizado: em modo Debug a IA fica lenta demais para usar.

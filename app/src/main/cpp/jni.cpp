@@ -28,6 +28,11 @@ Java_dev_lzlabs_noma_NativeEngine_load(JNIEnv * env, jobject, jbyteArray path, j
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_dev_lzlabs_noma_NativeEngine_prime(JNIEnv * env, jobject, jlong handle, jbyteArray system) {
+    reinterpret_cast<Engine *>(handle)->prime(to_string(env, system));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_dev_lzlabs_noma_NativeEngine_free(JNIEnv *, jobject, jlong handle) {
     delete reinterpret_cast<Engine *>(handle);
 }

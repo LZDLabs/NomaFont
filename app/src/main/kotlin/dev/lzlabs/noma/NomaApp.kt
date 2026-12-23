@@ -31,6 +31,7 @@ class NomaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         store = ModelStore(this)
+        store.deleteRetired()
         messages += Chat.load(historyFile)
     }
 
@@ -80,6 +81,7 @@ class NomaApp : Application() {
             main.post {
                 handle = loaded
                 set(if (loaded != 0L) Phase.READY else Phase.LOAD_FAILED)
+                if (loaded != 0L) worker.execute { NativeEngine.prime(loaded, Chat.SYSTEM_PROMPT.toByteArray()) }
             }
         }
     }
@@ -87,7 +89,7 @@ class NomaApp : Application() {
     fun send(text: String) {
         if (phase != Phase.READY) return
         messages += ChatMessage(true, text)
-        val parts = Chat.toParts(messages)
+        val parts = Chat.toParts(Chat.SYSTEM_PROMPT, messages)
         val answer = ChatMessage(false, "")
         messages += answer
         val engine = handle

@@ -3,9 +3,20 @@
 
 #include <chrono>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <thread>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FALHOU: %s (linha %d)\n", #c, __LINE__); return 1; } } while (0)
+
+// Lê a personalidade direto do app, para testar o texto que vai de verdade para o celular.
+static std::string read_system() {
+    std::ifstream f(CHAT_KT);
+    std::string s((std::istreambuf_iterator<char>(f)), {});
+    const std::string q = "\"\"\"";
+    const size_t a = s.find(q) + 3;
+    return s.substr(a, s.find(q, a) - a);
+}
 
 int main(int argc, char ** argv) {
     if (argc < 2) return 2;
@@ -15,9 +26,12 @@ int main(int argc, char ** argv) {
         Engine bad;
         CHECK(!bad.load("/nao/existe.gguf", 512, 2));
     }
+    const std::string kSystem = read_system();
+    CHECK(kSystem.size() > 100);
     Engine e;
-    CHECK(e.load(argv[1], 1024, 4));
-    std::vector<Message> chat{{"system", "Você é o Noma, um assistente criado pela LZD Labs. Responda sempre em português do Brasil, de forma curta e clara."}};
+    CHECK(e.load(argv[1], 1280, 4));
+    CHECK(e.prime(kSystem));
+    std::vector<Message> chat{{"system", kSystem}};
     auto ask = [&](const std::string & q, int max_new = 150) {
         chat.push_back({"user", q});
         std::string out;
@@ -27,6 +41,8 @@ int main(int argc, char ** argv) {
         chat.push_back({"assistant", out});
         return ok && !out.empty();
     };
+    for (const char * q : {"Aoba", "Wtf, só dei oi", "Que?!", "Enfim. Vc tem controle do meu telefone?", "Porque?", "Wtf"}) CHECK(ask(q));
+    chat.resize(1);
     CHECK(ask("Oi! Quem é você?"));
     CHECK(ask("Meu nome é Bia. Qual é a capital do Brasil?"));
     CHECK(chat.back().content.find("Bras") != std::string::npos);

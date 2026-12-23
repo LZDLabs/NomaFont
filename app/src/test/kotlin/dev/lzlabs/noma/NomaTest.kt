@@ -24,19 +24,18 @@ class NomaTest {
 
     @Test
     fun promptComecaPeloSistemaEPulaVazias() {
-        val parts = Chat.toParts(conversa + ChatMessage(false, "")).map { it.decodeToString() }
+        val parts = Chat.toParts("instrução", conversa + ChatMessage(false, "")).map { it.decodeToString() }
         assertEquals(
-            listOf("system", Chat.SYSTEM_PROMPT, "user", conversa[0].text, "assistant", "Olá!"),
+            listOf("system", "instrução", "user", conversa[0].text, "assistant", "Olá!"),
             parts,
         )
     }
 
     @Test
     fun recomendaPelaMemoria() {
-        assertEquals(Model.LIGHT, Model.recommended(3_800_000_000))
-        assertEquals(Model.FULL, Model.recommended(5_500_000_000))
-        assertEquals("491 MB", Model.LIGHT.sizeLabel)
-        assertEquals("1,1 GB", Model.FULL.sizeLabel)
+        assertEquals(Model.SMART, Model.recommended(3_800_000_000))
+        assertEquals(Model.GENIUS, Model.recommended(7_400_000_000))
+        assertEquals("1,3 GB", Model.SMART.sizeLabel)
     }
 
     @Test

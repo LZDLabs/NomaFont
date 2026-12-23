@@ -13,7 +13,14 @@ Assistente de IA para Android que roda **dentro do celular**: depois de baixar o
 | Personalidade do Noma | `SYSTEM_PROMPT` em `Chat.kt` |
 | Motor da IA | `app/src/main/cpp/`, sobre o llama.cpp |
 
-O modelo não foi treinado por nós: o Noma usa o Qwen2.5, que é aberto. "Leve" tem 0,5 bilhão de parâmetros (491 MB) e "Completo" tem 1,5 bilhão (1,1 GB). Os dois erram com frequência em fatos, contas e textos longos.
+Os modelos não foram treinados por nós; são abertos:
+
+| No app | Modelo | Download | RAM do celular |
+|---|---|---|---|
+| Esperto | Qwen3.5 2B | 1,3 GB | 4 GB ou mais |
+| Gênio | Gemma 4 E2B | 3,1 GB | 8 GB ou mais |
+
+Os dois podem errar. O Qwen2.5 0.5B e o Qwen3.5 0.8B foram testados e ficaram de fora: erravam até cumprimentos.
 
 ## Compilar
 
@@ -37,4 +44,4 @@ build/pc/engine_test caminho/do/modelo.gguf
 ## Licenças de terceiros
 
 - [llama.cpp](https://github.com/ggml-org/llama.cpp): MIT
-- [Qwen2.5 0.5B](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) e [1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) Instruct: Apache 2.0
+- [Qwen3.5 2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) e [Gemma 4 E2B](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF): Apache 2.0

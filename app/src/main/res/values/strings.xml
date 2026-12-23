@@ -5,8 +5,8 @@
     <string name="setup_text">Escolha o cérebro do Noma. O download é feito uma vez só; depois ele funciona sem internet, e suas conversas ficam no aparelho.</string>
     <string name="model_option">%1$s · %2$s%3$s\n%4$s</string>
     <string name="recommended">" · recomendado"</string>
-    <string name="light_note">Mais rápido, para celular simples</string>
-    <string name="full_note">Responde melhor, pede uns 6 GB de RAM</string>
+    <string name="smart_note">Conversa bem, para celular de 4 GB de RAM ou mais</string>
+    <string name="genius_note">O melhor, para celular de 8 GB de RAM ou mais</string>
     <string name="download">Baixar</string>
     <string name="use">Usar este</string>
     <string name="cancel">Cancelar</string>
@@ -17,7 +17,7 @@
     <string name="verifying">Conferindo o arquivo…</string>
     <string name="loading">Acordando o Noma…</string>
     <string name="download_failed">O download falhou. Confira a internet e o espaço livre e tente de novo.</string>
-    <string name="load_failed">O modelo não abriu. O celular pode estar sem memória: feche outros apps ou escolha o modelo Leve. O arquivo será baixado de novo.</string>
+    <string name="load_failed">O modelo não abriu. O celular pode estar sem memória: feche outros apps ou escolha o modelo Esperto. O arquivo será baixado de novo.</string>
     <string name="no_space">Falta espaço no celular. Este modelo ocupa %1$s.</string>
     <string name="metered">Você está nos dados móveis, e o download tem %1$s.</string>
     <string name="use_mobile">Usar dados móveis</string>
@@ -34,7 +34,7 @@
     <string name="erase">Apagar</string>
     <string name="change_model">Trocar modelo</string>
     <string name="about">Sobre</string>
-    <string name="about_text">Versão 0.1.0 · modelo %1$s\n\nFeito pela LZD Labs. As conversas ficam só neste celular.\n\nUsa o modelo aberto Qwen2.5 (Apache 2.0) e o motor llama.cpp (MIT).</string>
+    <string name="about_text">Versão 0.2.0 · modelo %1$s\n\nFeito pela LZD Labs. As conversas ficam só neste celular.\n\nUsa modelos abertos, Qwen e Gemma 4 (Apache 2.0), e o motor llama.cpp (MIT).</string>
     <string name="wait_answer">Espere ou pare a resposta primeiro</string>
     <string name="answer_failed">Não consegui responder. Tente uma mensagem menor.</string>
     <string name="copied">Mensagem copiada</string>

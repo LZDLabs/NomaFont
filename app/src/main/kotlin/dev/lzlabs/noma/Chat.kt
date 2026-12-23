@@ -7,13 +7,19 @@ import java.io.File
 class ChatMessage(val fromUser: Boolean, var text: String)
 
 object Chat {
-    const val SYSTEM_PROMPT =
-        "Você é o Noma, um assistente criado pela LZD Labs. Responda sempre em português do Brasil, " +
-            "de forma curta, clara e amigável. Se não souber algo, diga que não sabe."
+    const val SYSTEM_PROMPT = """Você é o Noma, um assistente de inteligência artificial criado pela LZD Labs. Você conversa em português do Brasil, com jeito natural e amigável, como um amigo esperto.
+
+- Responda em poucas frases, direto ao ponto.
+- Muita gente escreve com gírias e abreviações. "Aoba", "eae", "salve", "opa" e "fala" são jeitos de dizer oi: responda cumprimentando de volta. "Vc" é você, "blz" é beleza, "wtf" mostra espanto.
+- Você funciona dentro do celular da pessoa, sem internet. Você só conversa por texto: não controla o celular, não abre aplicativos, não vê arquivos nem mensagens.
+- Não invente fatos."""
+
+    /** Alguns modelos marcam negrito com **; a tela mostra texto simples. */
+    fun display(text: String) = text.replace("**", "")
 
     /** Papel e conteúdo alternados, como o motor espera. */
-    fun toParts(messages: List<ChatMessage>): Array<ByteArray> {
-        val parts = mutableListOf("system", SYSTEM_PROMPT)
+    fun toParts(system: String, messages: List<ChatMessage>): Array<ByteArray> {
+        val parts = mutableListOf("system", system)
         for (m in messages) {
             if (m.text.isEmpty()) continue
             parts += if (m.fromUser) "user" else "assistant"

@@ -1,24 +1,24 @@
 package dev.lzlabs.noma
 
-/** Modelos abertos oficiais da Qwen (Apache 2.0). A revisão é fixa para o arquivo nunca mudar. */
-enum class Model(val title: String, val file: String, val bytes: Long, val sha256: String, val url: String) {
-    LIGHT(
-        "Leve", "qwen2.5-0.5b-instruct-q4_k_m.gguf", 491_400_032L,
-        "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
-        "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+/** Modelos abertos, todos Apache 2.0. A revisão é fixa para o arquivo nunca mudar. */
+enum class Model(val title: String, val note: Int, val file: String, val bytes: Long, val sha256: String, val url: String) {
+    SMART(
+        "Esperto", R.string.smart_note, "Qwen3.5-2B-Q4_K_M.gguf", 1_280_835_840L,
+        "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+        "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
     ),
-    FULL(
-        "Completo", "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1_117_320_736L,
-        "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
-        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    GENIUS(
+        "Gênio", R.string.genius_note, "gemma-4-E2B-it-Q4_K_M.gguf", 3_106_738_272L,
+        "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+        "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf",
     );
 
     val sizeLabel: String
         get() = if (bytes >= 1_000_000_000L) "%.1f GB".format(PT_BR, bytes / 1e9) else "${bytes / 1_000_000} MB"
 
     companion object {
-        /** O Android informa menos RAM do que a caixa diz: um celular "de 6 GB" mostra uns 5,5. */
-        fun recommended(totalRamBytes: Long) = if (totalRamBytes >= 5_000_000_000L) FULL else LIGHT
+        /** O Android informa menos RAM do que a caixa diz: um celular "de 8 GB" mostra uns 7,4. */
+        fun recommended(totalRamBytes: Long) = if (totalRamBytes >= 6_800_000_000L) GENIUS else SMART
     }
 }
 

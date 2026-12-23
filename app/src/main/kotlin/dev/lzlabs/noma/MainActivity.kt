@@ -41,8 +41,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var action: Button
-    private lateinit var light: Button
-    private lateinit var full: Button
+    private lateinit var options: Map<Model, Button>
 
     private val poll = object : Runnable {
         override fun run() {
@@ -67,15 +66,16 @@ class MainActivity : Activity() {
         status = findViewById(R.id.status)
         progress = findViewById(R.id.progress)
         action = findViewById(R.id.action)
-        light = findViewById(R.id.light)
-        full = findViewById(R.id.full)
+        options = mapOf(
+            Model.GENIUS to findViewById(R.id.genius),
+            Model.SMART to findViewById(R.id.smart),
+        )
 
         val recommended = Model.recommended(totalRam())
         picked = recommended
-        for ((button, model) in listOf(light to Model.LIGHT, full to Model.FULL)) {
-            val note = getString(if (model == Model.LIGHT) R.string.light_note else R.string.full_note)
+        for ((model, button) in options) {
             val tag = if (model == recommended) getString(R.string.recommended) else ""
-            button.text = getString(R.string.model_option, model.title, model.sizeLabel, tag, note)
+            button.text = getString(R.string.model_option, model.title, model.sizeLabel, tag, getString(model.note))
             button.setOnClickListener { picked = model; render() }
         }
         action.setOnClickListener { onAction() }
@@ -84,7 +84,7 @@ class MainActivity : Activity() {
         list.emptyView = empty
         list.setOnItemLongClickListener { _, _, position, _ ->
             getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("Noma", app.messages[position].text))
+                .setPrimaryClip(ClipData.newPlainText("Noma", Chat.display(app.messages[position].text)))
             if (Build.VERSION.SDK_INT < 33) toast(R.string.copied) // o Android 13+ já avisa
             true
         }
@@ -141,10 +141,10 @@ class MainActivity : Activity() {
         val state = if (phase == NomaApp.Phase.SETUP && !app.choosing) app.store.state() else null
         val downloading = state as? ModelStore.State.Downloading
         val pick = phase == NomaApp.Phase.SETUP && downloading == null
-        light.visibility = if (pick) View.VISIBLE else View.GONE
-        full.visibility = light.visibility
-        light.isSelected = picked == Model.LIGHT
-        full.isSelected = picked == Model.FULL
+        for ((model, button) in options) {
+            button.visibility = if (pick) View.VISIBLE else View.GONE
+            button.isSelected = picked == model
+        }
 
         progress.visibility = if (pick || phase == NomaApp.Phase.LOAD_FAILED) View.GONE else View.VISIBLE
         progress.isIndeterminate = downloading == null
@@ -247,7 +247,7 @@ class MainActivity : Activity() {
             val row = convertView ?: layoutInflater.inflate(R.layout.message, parent, false)
             val message = getItem(position)
             val bubble = row.findViewById<TextView>(R.id.text)
-            bubble.text = message.text.ifEmpty { getString(R.string.thinking) }
+            bubble.text = Chat.display(message.text).ifEmpty { getString(R.string.thinking) }
             bubble.setBackgroundResource(if (message.fromUser) R.drawable.bubble_user else R.drawable.bubble_noma)
             bubble.maxWidth = (parent.width * 0.84).toInt()
             bubble.layoutParams = (bubble.layoutParams as FrameLayout.LayoutParams)

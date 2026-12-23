@@ -21,7 +21,7 @@ class ModelStore(private val context: Context) {
     private val dir get() = context.getExternalFilesDir("modelos") ?: error("armazenamento indisponível")
 
     var selected: Model
-        get() = Model.entries.firstOrNull { it.name == prefs.getString("model", null) } ?: Model.LIGHT
+        get() = Model.entries.firstOrNull { it.name == prefs.getString("model", null) } ?: Model.SMART
         set(value) = prefs.edit().putString("model", value.name).apply()
 
     fun file(model: Model) = File(dir, model.file)
@@ -72,6 +72,12 @@ class ModelStore(private val context: Context) {
         cancel() // tira da lista do sistema; se não passou, também apaga o arquivo ruim
         if (!ok) part.delete()
         return ok
+    }
+
+    /** Apaga modelos de versões antigas do app, que só ocupariam espaço. */
+    fun deleteRetired() {
+        val current = Model.entries.map { it.file }
+        dir.listFiles { f -> f.name.endsWith(".gguf") && f.name !in current }?.forEach { it.delete() }
     }
 
     fun delete(model: Model) = file(model).delete()
