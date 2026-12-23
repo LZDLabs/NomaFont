@@ -15,7 +15,10 @@ static std::string read_system() {
     std::string s((std::istreambuf_iterator<char>(f)), {});
     const std::string q = "\"\"\"";
     const size_t a = s.find(q) + 3;
-    return s.substr(a, s.find(q, a) - a);
+    std::string prompt = s.substr(a, s.find(q, a) - a);
+    const std::string mark = "$WHERE_LOCAL";
+    const size_t at = prompt.find(mark), from = s.find("WHERE_LOCAL = \"") + 15;
+    return prompt.replace(at, mark.size(), s.substr(from, s.find('"', from) - from));
 }
 
 int main(int argc, char ** argv) {

@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Noma</string>
-    <string name="tagline">Sua inteligência artificial, dentro do celular</string>
-    <string name="setup_text">Escolha o cérebro do Noma. O download é feito uma vez só; depois ele funciona sem internet, e suas conversas ficam no aparelho.</string>
+    <string name="tagline">Sua inteligência artificial</string>
+    <string name="setup_text">Escolha onde o Noma pensa: na nuvem, que é rápida e não pesa no celular, ou no próprio aparelho, que funciona sem internet.</string>
     <string name="model_option">%1$s · %2$s%3$s\n%4$s</string>
-    <string name="recommended">" · recomendado"</string>
+    <string name="recommended">" · o melhor para este celular"</string>
+    <string name="cloud_option">Nuvem · sem download · recomendado\nO mais rápido e inteligente. Precisa de internet, tem limite de uso por dia, e as mensagens passam pelo Supabase e pela Groq</string>
+    <string name="used_local">%1$s Quem respondeu foi o modelo do celular.</string>
     <string name="smart_note">Conversa bem, para celular de 4 GB de RAM ou mais</string>
     <string name="coder_note">O que melhor programa e calcula, para celular de 8 GB de RAM ou mais</string>
     <string name="genius_note">O que melhor conversa, para celular de 8 GB de RAM ou mais</string>
@@ -35,7 +37,7 @@
     <string name="erase">Apagar</string>
     <string name="change_model">Trocar modelo</string>
     <string name="about">Sobre</string>
-    <string name="about_text">Versão 0.3.0 · modelo %1$s\n\nFeito pela LZD Labs. As conversas ficam só neste celular.\n\nUsa modelos abertos, Qwen e Gemma 4 (Apache 2.0), o motor llama.cpp (MIT), o Python 3.13 (PSF) preparado pela Chaquopy (MIT) e o compilador TinyCC (LGPL 2.1).</string>
+    <string name="about_text">Versão 0.3.0 · modelo %1$s\n\nFeito pela LZD Labs. O histórico fica só neste celular. Na opção Nuvem, as mensagens passam pelo Supabase e pela Groq para serem respondidas.\n\nUsa modelos abertos, gpt-oss, Qwen e Gemma 4 (Apache 2.0), o motor llama.cpp (MIT), o Python 3.13 (PSF) preparado pela Chaquopy (MIT) e o compilador TinyCC (LGPL 2.1).</string>
     <string name="wait_answer">Espere ou pare a resposta primeiro</string>
     <string name="answer_failed">Não consegui responder. Tente uma mensagem menor.</string>
     <string name="copied">Mensagem copiada</string>

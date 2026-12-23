@@ -79,4 +79,51 @@ class NomaTest {
         assertEquals(listOf("idna", "y"), Workshop.choose(json("a-1-py3-none-any.whl"))!!.needs)
         assertEquals(null, Workshop.choose(json("a-1-cp313-cp313-manylinux_x86_64.whl")))
     }
+
+    @Test
+    fun cortaParaANuvem() {
+        val parts = listOf("system", "s", "user", "velha".repeat(3000), "assistant", "a", "user", "b")
+        assertEquals(listOf("system" to "s", "assistant" to "a", "user" to "b"), Cloud.trim(parts))
+        assertEquals(2, Cloud.trim(listOf("system", "s", "user", "x".repeat(20_000))).size)
+    }
+
+    @Test
+    fun leANuvem() {
+        val server = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+        var reply = 200 to ""
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (true) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                socket.use {
+                    val input = it.getInputStream()
+                    val head = StringBuilder()
+                    while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
+                    val size = Regex("(?i)content-length: (\\d+)").find(head)!!.groupValues[1].toInt()
+                    repeat(size) { input.read() }
+                    val body = reply.second.toByteArray()
+                    it.getOutputStream().write("HTTP/1.1 ${reply.first} X\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray() + body)
+                }
+            }
+        }
+        val cloud = Cloud("http://127.0.0.1:${server.localPort}/")
+        val parts = listOf("system", "s", "user", "oi").map { it.toByteArray() }.toTypedArray()
+        fun ask(status: Int, body: String, stopAt: Int = 99): String {
+            reply = status to body
+            val out = StringBuilder()
+            var n = 0
+            val error = runCatching { cloud.generate(parts, true) { t, thinking -> out.append(if (thinking) "($t)" else t); ++n < stopAt } }
+                .exceptionOrNull()?.message
+            return out.toString() + (error?.let { "!$it" } ?: "")
+        }
+        try {
+            assertEquals("(hm)olá ação", ask(200, "{\"r\":\"hm\"}\n{\"t\":\"olá \"}\n{\"t\":\"ação\"}\n{\"end\":\"stop\"}\n"))
+            assertEquals("a", ask(200, "{\"t\":\"a\"}\n{\"t\":\"b\"}\n", stopAt = 1))
+            assertEquals("a!A conexão caiu no meio da resposta.", ask(200, "{\"t\":\"a\"}\n"))
+            assertEquals("!acabou", ask(429, "{\"error\":\"acabou\"}"))
+            assertEquals("!A nuvem respondeu com erro 500.", ask(500, "x"))
+        } finally {
+            server.close()
+        }
+        assertEquals("!Sem conexão com a nuvem. Confira a internet.", ask(200, ""))
+    }
 }

@@ -51,10 +51,23 @@
                 android:layout_marginTop="16dp"
                 android:max="100" />
             <Button
-                android:id="@+id/coder"
+                android:id="@+id/cloud"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
+                android:background="@drawable/option"
+                android:gravity="start|center_vertical"
+                android:lineSpacingMultiplier="1.2"
+                android:padding="16dp"
+                android:stateListAnimator="@null"
+                android:textAllCaps="false"
+                android:textColor="@color/text"
+                android:textSize="15sp" />
+            <Button
+                android:id="@+id/coder"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/option"
                 android:gravity="start|center_vertical"
                 android:lineSpacingMultiplier="1.2"

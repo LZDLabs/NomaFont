@@ -38,7 +38,8 @@ class MainActivity : Activity() {
     private val app get() = application as NomaApp
     private val ui = Handler(Looper.getMainLooper())
     private val adapter = MessageAdapter()
-    private lateinit var picked: Model
+    /** Nulo é a nuvem. */
+    private var picked: Model? = null
 
     private lateinit var setup: View
     private lateinit var chat: View
@@ -51,7 +52,7 @@ class MainActivity : Activity() {
     private lateinit var progress: ProgressBar
     private lateinit var think: CheckBox
     private lateinit var action: Button
-    private lateinit var options: Map<Model, Button>
+    private lateinit var options: Map<Model?, Button>
 
     private val poll = object : Runnable {
         override fun run() {
@@ -78,17 +79,21 @@ class MainActivity : Activity() {
         progress = findViewById(R.id.progress)
         action = findViewById(R.id.action)
         options = mapOf(
+            null to findViewById(R.id.cloud),
             Model.CODER to findViewById(R.id.coder),
             Model.GENIUS to findViewById(R.id.genius),
             Model.SMART to findViewById(R.id.smart),
         )
 
         val recommended = Model.recommended(totalRam())
-        picked = recommended
         for ((model, button) in options) {
+            button.setOnClickListener { picked = model; render() }
+            if (model == null) {
+                button.setText(R.string.cloud_option)
+                continue
+            }
             val tag = if (model == recommended) getString(R.string.recommended) else ""
             button.text = getString(R.string.model_option, model.title, model.sizeLabel, tag, getString(model.note))
-            button.setOnClickListener { picked = model; render() }
         }
         action.setOnClickListener { onAction() }
 
@@ -146,10 +151,10 @@ class MainActivity : Activity() {
         if (answering) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         adapter.notifyDataSetChanged()
-        app.takeFailedText()?.let {
-            if (input.text.isEmpty()) input.setText(it)
-            toast(R.string.answer_failed)
-        }
+        val failed = app.takeFailedText()
+        if (failed != null && input.text.isEmpty()) input.setText(failed)
+        val notice = app.takeNotice() ?: failed?.let { getString(R.string.answer_failed) }
+        notice?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
     }
 
     private fun renderSetup(phase: NomaApp.Phase) {
@@ -186,30 +191,33 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun isDownloaded(model: Model) = app.store.file(model).length() == model.bytes
+    /** A nuvem está sempre pronta. */
+    private fun isDownloaded(model: Model?) = model == null || app.store.file(model).length() == model.bytes
 
     private fun onAction() {
+        val picked = picked
         when {
             app.phase == NomaApp.Phase.LOAD_FAILED -> app.changeModel()
             app.phase != NomaApp.Phase.SETUP -> return
             !app.choosing && app.store.state() is ModelStore.State.Downloading -> app.store.cancel()
+            picked == null -> app.chooseCloud()
             isDownloaded(picked) -> app.choose(picked)
             app.store.freeBytes() < picked.bytes + SPARE_BYTES ->
                 AlertDialog.Builder(this).setMessage(getString(R.string.no_space, picked.sizeLabel))
                     .setPositiveButton(R.string.ok, null).show()
             getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered ->
                 AlertDialog.Builder(this).setMessage(getString(R.string.metered, picked.sizeLabel))
-                    .setPositiveButton(R.string.use_mobile) { _, _ -> startDownload(true) }
-                    .setNegativeButton(R.string.wait_wifi) { _, _ -> startDownload(false) }
+                    .setPositiveButton(R.string.use_mobile) { _, _ -> startDownload(picked, true) }
+                    .setNegativeButton(R.string.wait_wifi) { _, _ -> startDownload(picked, false) }
                     .show()
-            else -> startDownload(false)
+            else -> startDownload(picked, false)
         }
         render()
     }
 
-    private fun startDownload(allowMetered: Boolean) {
-        app.download(picked, allowMetered)
-        app.choose(picked)
+    private fun startDownload(model: Model, allowMetered: Boolean) {
+        app.download(model, allowMetered)
+        app.choose(model)
         render()
     }
 
@@ -230,7 +238,7 @@ class MainActivity : Activity() {
                     4 -> showWorkshop()
                     2 -> if (app.busy) toast(R.string.wait_answer) else app.changeModel()
                     3 -> AlertDialog.Builder(this@MainActivity).setTitle(R.string.app_name)
-                        .setMessage(getString(R.string.about_text, app.store.selected.title))
+                        .setMessage(getString(R.string.about_text, if (app.cloud) "Nuvem" else app.store.selected.title))
                         .setPositiveButton(R.string.ok, null).show()
                 }
                 true

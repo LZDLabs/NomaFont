@@ -6,6 +6,7 @@ import android.os.Looper
 import android.os.Process
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 /**
  * Estado que sobrevive à tela: conversa, modelo e resposta em andamento.
@@ -34,11 +35,21 @@ class NomaApp : Application() {
 
     /** Fixo durante a conversa: mudar as instruções obrigaria o modelo a reler tudo. */
     private var system = ""
-    private var stopped = false
+    @Volatile private var stopped = false
+
+    /** Verdadeiro quando quem responde é o modelo grande, pela internet. */
+    var cloud: Boolean
+        get() = getSharedPreferences("noma", MODE_PRIVATE).getBoolean("cloud", false)
+        private set(value) = getSharedPreferences("noma", MODE_PRIVATE).edit().putBoolean("cloud", value).apply()
+    private val cloudClient = Cloud()
+
+    /** Aviso da última resposta, para a tela mostrar uma vez. */
+    private var notice: String? = null
+    fun takeNotice() = notice.also { notice = null }
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private var handle = 0L
+    @Volatile private var handle = 0L
     private var nativeReady = false
     private val historyFile get() = File(filesDir, "conversa.json")
 
@@ -61,6 +72,11 @@ class NomaApp : Application() {
     /** Avança da instalação até o modelo carregado. A tela chama de tempos em tempos durante o download. */
     fun advance() {
         if (phase != Phase.SETUP) return
+        if (cloud) {
+            refreshSystem()
+            set(Phase.READY)
+            return
+        }
         when (store.state()) {
             ModelStore.State.Ready -> loadModel()
             ModelStore.State.Downloaded -> {
@@ -89,15 +105,8 @@ class NomaApp : Application() {
         refreshSystem()
         val instructions = system.toByteArray()
         val path = store.file(store.selected).path
-        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
         worker.execute {
-            val loaded = try {
-                if (!nativeReady) NativeEngine.init(applicationInfo.nativeLibraryDir.toByteArray())
-                nativeReady = true
-                NativeEngine.load(path.toByteArray(), CONTEXT_SIZE, threads)
-            } catch (e: UnsatisfiedLinkError) {
-                0L
-            }
+            val loaded = openEngine(path)
             main.post {
                 handle = loaded
                 set(if (loaded != 0L) Phase.READY else Phase.LOAD_FAILED)
@@ -119,28 +128,70 @@ class NomaApp : Application() {
 
     /** Gera uma resposta. Se ela tiver um programa, executa; se ele falhar, pede a correção até [fixes] vezes. */
     private fun answer(fixes: Int) {
-        val parts = Chat.toParts(system, messages)
+        val localParts = Chat.toParts(system, messages)
+        val parts = Chat.toParts(system.replace(Chat.WHERE_LOCAL, Chat.WHERE_CLOUD), messages)
         val answer = ChatMessage(ChatMessage.From.NOMA, "")
         messages += answer
-        val engine = handle
-        val thinkLimit = if (think) MAX_THINK else 0
-        NativeEngine.setStop(engine, false)
+        val thinking = think
+        val online = cloud
+        if (handle != 0L) NativeEngine.setStop(handle, false)
         save()
         set(Phase.ANSWERING)
         worker.execute {
             val written = StringBuilder()
-            val ok = NativeEngine.generate(engine, parts, MAX_ANSWER, thinkLimit) { utf8, thinking ->
-                val piece = utf8.decodeToString()
-                if (!thinking) written.append(piece)
+            val onText = { piece: String, thought: Boolean ->
+                if (!thought) written.append(piece)
                 main.post {
-                    if (thinking) answer.thinking += piece else answer.text += piece
+                    if (thought) answer.thinking += piece else answer.text += piece
                     onChange?.invoke()
                 }
                 // Com o programa completo, para aqui: quem mostra o resultado é a execução, não um palpite.
-                thinking || !piece.contains('`') || Chat.code(written.toString()) == null
+                !stopped && (thought || !piece.contains('`') || Chat.code(written.toString()) == null)
             }
-            main.post { finishAnswer(answer, ok, fixes) }
+            var problem: String? = null
+            var ok = true
+            if (online) {
+                try {
+                    cloudClient.generate(parts, thinking, onText)
+                } catch (e: Cloud.CloudError) {
+                    if (!stopped) problem = e.message
+                }
+            }
+            // Fora da nuvem, ou quando ela falha antes de escrever, responde o modelo do celular, se houver um.
+            if (!online || (problem != null && written.isEmpty())) {
+                val engine = localEngine()
+                if (engine != 0L && !stopped) {
+                    if (online) {
+                        problem = getString(R.string.used_local, problem)
+                        main.post { answer.thinking = "" }
+                    }
+                    ok = NativeEngine.generate(engine, localParts, MAX_ANSWER, if (thinking) MAX_THINK else 0) { utf8, thought ->
+                        onText(utf8.decodeToString(), thought)
+                    }
+                } else ok = stopped
+            }
+            main.post {
+                notice = problem
+                finishAnswer(answer, ok, fixes)
+            }
         }
+    }
+
+    /** Na thread [worker]: o motor aberto ou, na nuvem, o último modelo baixado, aberto só quando faz falta. */
+    private fun localEngine(): Long {
+        if (handle != 0L) return handle
+        val model = store.selected.takeIf { store.file(it).length() == it.bytes } ?: return 0L
+        handle = openEngine(store.file(model).path)
+        return handle
+    }
+
+    private fun openEngine(path: String): Long = try {
+        if (!nativeReady) NativeEngine.init(applicationInfo.nativeLibraryDir.toByteArray())
+        nativeReady = true
+        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+        NativeEngine.load(path.toByteArray(), CONTEXT_SIZE, threads)
+    } catch (e: UnsatisfiedLinkError) {
+        0L
     }
 
     private fun finishAnswer(answer: ChatMessage, ok: Boolean, fixes: Int) {
@@ -214,7 +265,9 @@ class NomaApp : Application() {
 
     fun stopAnswer() {
         stopped = true
-        if (phase == Phase.ANSWERING) NativeEngine.setStop(handle, true)
+        if (phase != Phase.ANSWERING) return
+        if (handle != 0L) NativeEngine.setStop(handle, true)
+        if (cloud) thread { cloudClient.stop() }
     }
 
     fun newChat() {
@@ -242,8 +295,16 @@ class NomaApp : Application() {
 
     fun choose(model: Model) {
         choosing = false
+        cloud = false
         store.selected = model
         onChange?.invoke()
+        advance()
+    }
+
+    fun chooseCloud() {
+        choosing = false
+        cloud = true
+        store.cancel()
         advance()
     }
 
